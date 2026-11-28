@@ -1,0 +1,1204 @@
+@echo off
+setlocal EnableExtensions
+set "SCRIPT_PATH=%~f0"
+set "SCRIPT_DIR=%~dp0"
+set "WRAP_TARGET="
+set "WRAP_ARGS="
+if "%~1"=="" goto :wrap_done
+set "WRAP_TARGET=%~f1"
+shift
+:wrap_argloop
+if "%~1"=="" goto :wrap_done
+set "WRAP_ARGS=%WRAP_ARGS% %1"
+shift
+goto :wrap_argloop
+:wrap_done
+cd /d "%SystemRoot%\System32"
+set "PATH=%SystemRoot%\System32;%SystemRoot%;%SystemRoot%\System32\Wbem;%SystemRoot%\System32\WindowsPowerShell\v1.0"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$raw = [IO.File]::ReadAllText($env:SCRIPT_PATH); $m = '#===PS1_' + 'START==='; $i = $raw.IndexOf($m); if ($i -lt 0) { Write-Host '[ERROR] Embedded payload not found.'; exit 1 }; & ([ScriptBlock]::Create($raw.Substring($i + $m.Length)))"
+exit %errorlevel%
+#===PS1_START===
+if ($PSVersionTable.PSVersion.Major -lt 5) { Write-Host '[ERROR] PowerShell 5.1 or later is required.'; exit 1 }
+<#
+.SYNOPSIS
+    Windows 11 System Repair Script (Native PowerShell 5.1)
+.DESCRIPTION
+    Hardened 4-tier pre-flight checks, in-process SetThreadExecutionState sleep guard,
+    Win32 QuickEdit anti-pause console lock, live Write-Progress + window-title progress,
+    USB/ISO/split-.swm offline source support, conditional RestoreHealth/SFC gate,
+    BitLocker PIN check, per-PC timestamped logging, and non-elevated error notice.
+#>
+
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+
+# Capture script paths, then lock working directory and PATH to Windows system directories
+$ScriptPath = $env:SCRIPT_PATH
+$ScriptDir  = if ($env:SCRIPT_DIR -match '^[A-Za-z]:\\?$') { $env:SCRIPT_DIR.Substring(0,2) + '\' } else { $env:SCRIPT_DIR.TrimEnd('\') }
+Set-Location -LiteralPath "$env:SystemRoot\System32"
+$env:PATH   = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+
+$script:SessionLog   = $null
+$script:UnsafeDir    = $false
+$script:TempWim      = $null
+$script:SleepLocked       = $false
+$script:QuickEditDisabled = $false
+$script:OrigConsoleMode   = [uint32]0
+$script:OrigWindowTitle   = $null
+$script:ProgStage         = 'Initializing'
+$script:ProgOp            = 'Starting...'
+$script:ProgPct           = 0
+$script:IsWindowsTerminal = [bool]$env:WT_SESSION
+$script:NoScrollActive    = $false
+$script:OsName       = ''
+$script:OsEdition    = ''
+$script:OsVersion    = ''
+$script:OsBuild      = ''
+$script:OsUbr        = ''
+$script:OsType       = ''
+
+# Win32 P/Invoke: in-process sleep guard + console QuickEdit anti-pause guard
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class Win32SleepGuard {
+    public const uint ES_CONTINUOUS      = 0x80000000;
+    public const uint ES_SYSTEM_REQUIRED = 0x00000001;
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern uint SetThreadExecutionState(uint esFlags);
+}
+public static class Win32ConsoleGuard {
+    public const int  STD_INPUT_HANDLE       = -10;
+    public const uint ENABLE_QUICK_EDIT_MODE = 0x0040;
+    public const uint ENABLE_EXTENDED_FLAGS  = 0x0080;
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern IntPtr GetStdHandle(int nStdHandle);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool GetConsoleMode(IntPtr hConsoleHandle, out uint lpMode);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    public static extern bool SetConsoleMode(IntPtr hConsoleHandle, uint dwMode);
+    public static bool DisableQuickEdit(out uint origMode) {
+        origMode = 0;
+        IntPtr h = GetStdHandle(STD_INPUT_HANDLE);
+        if (h == IntPtr.Zero || h == new IntPtr(-1)) return false;
+        if (!GetConsoleMode(h, out origMode)) return false;
+        uint newMode = (origMode & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS;
+        return SetConsoleMode(h, newMode);
+    }
+    public static bool RestoreConsoleMode(uint origMode) {
+        IntPtr h = GetStdHandle(STD_INPUT_HANDLE);
+        if (h == IntPtr.Zero || h == new IntPtr(-1)) return false;
+        return SetConsoleMode(h, origMode | ENABLE_EXTENDED_FLAGS);
+    }
+}
+"@ -ErrorAction SilentlyContinue
+
+function Write-Log {
+    param([Parameter(Mandatory)][string]$Message)
+    Write-Host $Message
+    if ($script:SessionLog) {
+        $ts = Get-Date -Format 'ddd MM/dd/yyyy HH:mm:ss.ff'
+        Add-Content -LiteralPath $script:SessionLog -Value "[$ts] $Message" -Encoding UTF8 -ErrorAction SilentlyContinue
+    }
+}
+
+function Write-LogOnly {
+    param([Parameter(Mandatory)][string]$Message)
+    if ($script:SessionLog) {
+        $ts = Get-Date -Format 'ddd MM/dd/yyyy HH:mm:ss.ff'
+        Add-Content -LiteralPath $script:SessionLog -Value "[$ts] $Message" -Encoding UTF8 -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-Prop {
+    param($Obj, [string]$Name, $Default = '')
+    if ($null -eq $Obj) { return $Default }
+    $p = $Obj.PSObject.Properties[$Name]
+    if ($null -ne $p -and $null -ne $p.Value) { return $p.Value }
+    return $Default
+}
+
+function Test-IsReparsePoint {
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        return (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)
+    } catch { return $true }
+}
+
+function Enable-SleepGuard {
+    try {
+        [void][Win32SleepGuard]::SetThreadExecutionState(
+            [Win32SleepGuard]::ES_CONTINUOUS -bor [Win32SleepGuard]::ES_SYSTEM_REQUIRED
+        )
+        $script:SleepLocked = $true
+        Write-Log '[Watchdog] In-process sleep guard enabled (SetThreadExecutionState ES_CONTINUOUS|ES_SYSTEM_REQUIRED).'
+    } catch {
+        Write-Log "[Watchdog] Could not enable sleep guard: $($_.Exception.Message)"
+    }
+}
+
+function Disable-SleepGuard {
+    if ($script:SleepLocked) {
+        try {
+            [void][Win32SleepGuard]::SetThreadExecutionState([Win32SleepGuard]::ES_CONTINUOUS)
+            Write-Log '[Watchdog] Sleep guard released (SetThreadExecutionState ES_CONTINUOUS); normal sleep timers restored.'
+        } catch {}
+        $script:SleepLocked = $false
+    }
+}
+
+function Disable-QuickEdit {
+    if (-not $script:QuickEditDisabled) {
+        try {
+            [uint32]$orig = 0
+            if ([Win32ConsoleGuard]::DisableQuickEdit([ref]$orig)) {
+                $script:OrigConsoleMode   = $orig
+                $script:QuickEditDisabled = $true
+            }
+        } catch {}
+    }
+}
+
+function Restore-QuickEdit {
+    if ($script:QuickEditDisabled) {
+        try {
+            [void][Win32ConsoleGuard]::RestoreConsoleMode($script:OrigConsoleMode)
+            if ($script:SessionLog) {
+                Write-Log '[Console] QuickEdit Mode restored to original console state.'
+            }
+        } catch {}
+        $script:QuickEditDisabled = $false
+    }
+}
+
+function Test-IsWindowsTerminal {
+    return [bool]$env:WT_SESSION
+}
+
+function Find-WindowsTerminal {
+    $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\wt.exe'
+    if ($env:LOCALAPPDATA -and (Test-Path -LiteralPath $alias)) { return $alias }
+    $cmd = Get-Command 'wt.exe' -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    return $null
+}
+
+function Set-TaskbarProgress {
+    param(
+        [ValidateRange(0,4)][int]$State = 0,
+        [ValidateRange(0,100)][int]$Percent = 0
+    )
+    if ($script:IsWindowsTerminal) {
+        try {
+            $esc = [char]27
+            $bel = [char]7
+            [Console]::Write("$esc]9;4;$State;$Percent$bel")
+        } catch {}
+    }
+}
+
+function Enter-NoScrollBuffer {
+    if ($script:IsWindowsTerminal -and -not $script:NoScrollActive) {
+        try {
+            [Console]::Write("$([char]27)[?1049h")
+            $script:NoScrollActive = $true
+        } catch {}
+    }
+}
+
+function Exit-NoScrollBuffer {
+    if ($script:NoScrollActive) {
+        try { [Console]::Write("$([char]27)[?1049l") } catch {}
+        $script:NoScrollActive = $false
+    }
+}
+
+function Invoke-TerminalSwitchPrompt {
+    param(
+        [Parameter(Mandatory)][string]$TargetScriptPath,
+        [string]$WindowTitle = 'Windows 11 System Repair',
+        [int]$TimeoutSeconds = 20
+    )
+    if (Test-IsWindowsTerminal) {
+        $script:IsWindowsTerminal = $true
+        return
+    }
+    $wtExe = Find-WindowsTerminal
+    if (-not $wtExe) {
+        Write-Host '[Console] Running in classic Console Host (conhost.exe); Windows Terminal not detected (CMD fallback active).'
+        return
+    }
+    Write-Host '[Console] Running in classic Console Host (conhost.exe), but Windows Terminal is installed.'
+    $ans = Read-TimedYesNo -Prompt 'Switch to Windows Terminal for glitch-free progress bars?' -Label 'Switch to Windows Terminal' -TimeoutSeconds $TimeoutSeconds -Default 'N'
+    if ($ans -eq 'Y') {
+        $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+        $isAdmin   = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        $wtArgs    = "-w -1 new-tab --title `"$WindowTitle`" `"$env:SystemRoot\System32\cmd.exe`" /c `"`"$TargetScriptPath`"`""
+        Write-Host '[Console] Relaunching inside Windows Terminal...'
+        try {
+            if ($isAdmin) {
+                Start-Process -FilePath $wtExe -ArgumentList $wtArgs -Verb RunAs
+            } else {
+                Start-Process -FilePath $wtExe -ArgumentList $wtArgs
+            }
+            exit 0
+        } catch {
+            Write-Host "[Console] Could not launch Windows Terminal ($($_.Exception.Message)); continuing in Console Host."
+        }
+    } else {
+        Write-Host '[Console] Continuing in classic Console Host (CMD fallback mode).'
+    }
+}
+
+function Update-RepairProgress {
+    param(
+        [Parameter(Mandatory)][string]$Stage,
+        [Parameter(Mandatory)][string]$Operation,
+        [ValidateRange(0,100)][int]$Percent,
+        [int]$SecondsRemaining = -1,
+        [switch]$Paused
+    )
+    if (-not $Paused) {
+        $script:ProgStage = $Stage
+        $script:ProgOp    = $Operation
+        $script:ProgPct   = $Percent
+    }
+    $guardTag = if ($script:QuickEditDisabled) { 'Anti-Pause: ON' } else { 'Anti-Pause: OFF' }
+    $activity = if ($Paused) { "Windows 11 System Repair [PAUSED | $guardTag]" } else { "Windows 11 System Repair [RUNNING | $guardTag]" }
+    $status   = if ($Paused) { "PAUSED - $Stage ($Percent%)" } else { "$Stage ($Percent%)" }
+    try {
+        if ($SecondsRemaining -ge 0) {
+            Write-Progress -Id 1 -Activity $activity -Status $status -CurrentOperation $Operation -PercentComplete $Percent -SecondsRemaining $SecondsRemaining
+        } else {
+            Write-Progress -Id 1 -Activity $activity -Status $status -CurrentOperation $Operation -PercentComplete $Percent
+        }
+    } catch {}
+    try {
+        if ($Paused) {
+            $remTag = if ($SecondsRemaining -ge 0) { " (${SecondsRemaining}s)" } else { '' }
+            $Host.UI.RawUI.WindowTitle = "[PAUSED$remTag] [$Percent%] Windows 11 System Repair - $Stage"
+        } else {
+            $Host.UI.RawUI.WindowTitle = "[$Percent%] Windows 11 System Repair - $Stage"
+        }
+    } catch {}
+    Set-TaskbarProgress -State ($(if ($Paused) { 4 } else { 1 })) -Percent $Percent
+}
+
+function Clear-RepairProgress {
+    Set-TaskbarProgress -State 0 -Percent 0
+    Exit-NoScrollBuffer
+    try {
+        Write-Progress -Id 1 -Activity 'Windows 11 System Repair' -Completed
+    } catch {}
+    if ($null -ne $script:OrigWindowTitle) {
+        try { $Host.UI.RawUI.WindowTitle = $script:OrigWindowTitle } catch {}
+    }
+}
+
+function Remove-TempWim {
+    if ($script:TempWim -and (Test-Path -LiteralPath $script:TempWim)) {
+        Remove-Item -LiteralPath $script:TempWim -Force -ErrorAction SilentlyContinue
+        Write-Log "[Cleanup] Removed temporary exported WIM: $($script:TempWim)"
+        $script:TempWim = $null
+    }
+}
+
+function Read-TimedYesNo {
+    param(
+        [Parameter(Mandatory)][string]$Prompt,
+        [Parameter(Mandatory)][string]$Label,
+        [int]$TimeoutSeconds = 90,
+        [ValidateSet('Y','N')][string]$Default = 'N'
+    )
+    Write-Log "  [Prompt] $Label (${TimeoutSeconds}s, default $Default)..."
+    Write-Host "$Prompt [Y/N] (Defaults to $Default in ${TimeoutSeconds}s): " -NoNewline
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $result = $null
+    $lastSec = -1
+    try {
+        while ((Get-Date) -lt $deadline) {
+            $rem = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+            if ($rem -ne $lastSec) {
+                $lastSec = $rem
+                Update-RepairProgress -Stage "Waiting for Input: $Label" -Operation "Press Y or N (defaults to $Default in ${rem}s; Esc cancels)" -Percent $script:ProgPct -SecondsRemaining $rem -Paused
+            }
+            if ([Console]::KeyAvailable) {
+                $key = [Console]::ReadKey($true)
+                if ($key.Key -eq 'Y') { Write-Host 'Y'; $result = 'Y'; break }
+                if ($key.Key -eq 'N') { Write-Host 'N'; $result = 'N'; break }
+                if ($key.Key -eq 'Escape') { Write-Host 'CANCEL'; $result = 'CANCEL'; break }
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        if (-not $result) {
+            Write-Host "$Default (timeout)"
+            $result = $Default
+        }
+    } catch {
+        Write-Host "$Default (non-interactive fallback)"
+        $result = $Default
+    } finally {
+        Update-RepairProgress -Stage $script:ProgStage -Operation $script:ProgOp -Percent $script:ProgPct
+    }
+    Write-Log "  [Choice] $Label result: $result"
+    return $result
+}
+
+function Wait-SkippableSeconds {
+    param(
+        [int]$Seconds = 30,
+        [Parameter(Mandatory)][string]$NextStepLabel
+    )
+    Write-Log "[Wait] Waiting $Seconds seconds before $NextStepLabel (press Enter or any key to proceed now)..."
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    $lastSec = -1
+    try {
+        while ((Get-Date) -lt $deadline) {
+            if ([Console]::KeyAvailable) {
+                [void][Console]::ReadKey($true)
+                Write-Host ''
+                Write-Log "[Wait] Key pressed; proceeding immediately to $NextStepLabel."
+                return
+            }
+            $rem = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+            if ($rem -ne $lastSec) {
+                $lastSec = $rem
+                Update-RepairProgress -Stage "Waiting before $NextStepLabel" -Operation "Auto-continuing in ${rem}s (press Enter or any key to skip)" -Percent $script:ProgPct -SecondsRemaining $rem -Paused
+                Write-Host "`r[PAUSED ${rem}s] Waiting before $NextStepLabel (press Enter to proceed now)...   " -NoNewline
+            }
+            Start-Sleep -Milliseconds 150
+        }
+        Write-Host ''
+    } catch {
+        Start-Sleep -Seconds $Seconds
+    }
+    Write-Log "[Wait] Resuming for $NextStepLabel."
+}
+
+function Initialize-SessionLog {
+    $ts      = Get-Date -Format 'yyyyMMdd_HHmmss'
+    $logName = "dism_repair_$($env:COMPUTERNAME)_$ts.log"
+    $primary = Join-Path $ScriptDir $logName
+    $fallback = Join-Path "$env:SystemRoot\Logs" $logName
+
+    $target = $primary
+    if ($script:UnsafeDir -or (Test-IsReparsePoint $target)) {
+        $target = $fallback
+    }
+
+    $header = @(
+        '============================================================================',
+        "  WINDOWS 11 SYSTEM REPAIR SESSION LOG [$(Get-Date -Format 'ddd MM/dd/yyyy HH:mm:ss.ff')]",
+        '============================================================================',
+        "Script Dir : $ScriptDir",
+        "Work Dir   : $((Get-Location).Path)",
+        "Unsafe Dir : $($script:UnsafeDir)",
+        "PS Version : $($PSVersionTable.PSVersion)",
+        '============================================================================'
+    )
+
+    try {
+        Set-Content -LiteralPath $target -Value $header -Encoding UTF8 -ErrorAction Stop
+        $script:SessionLog = $target
+    } catch {
+        try {
+            Set-Content -LiteralPath $fallback -Value $header -Encoding UTF8 -ErrorAction Stop
+            $script:SessionLog = $fallback
+        } catch {
+            $script:SessionLog = $null
+        }
+    }
+    if ($script:SessionLog) {
+        Write-Host "[INFO] Session log initialized: $($script:SessionLog)"
+    }
+}
+
+function Show-RepairNotice {
+    param(
+        [Parameter(Mandatory)][string[]]$Lines,
+        [int]$ExitCode = 1,
+        [switch]$IsElevated
+    )
+    Clear-RepairProgress
+    Restore-QuickEdit
+    Disable-SleepGuard
+    Remove-TempWim
+
+    $noticePrimary  = Join-Path $ScriptDir 'dism_repair_notice.log'
+    $noticeFallback = Join-Path "$env:SystemRoot\Logs" 'dism_repair_notice.log'
+    $noticePath     = $noticePrimary
+    if ($script:UnsafeDir -or (Test-IsReparsePoint $noticePath)) {
+        $noticePath = $noticeFallback
+    }
+
+    $body = @(
+        '============================================================================',
+        "  SYSTEM REPAIR SCRIPT NOTICE  [$(Get-Date -Format 'ddd MM/dd/yyyy HH:mm:ss.ff')]",
+        '============================================================================',
+        ''
+    ) + $Lines + @(
+        '',
+        '============================================================================'
+    )
+
+    try {
+        Set-Content -LiteralPath $noticePath -Value $body -Encoding UTF8 -ErrorAction Stop
+    } catch {
+        $noticePath = $noticeFallback
+        Set-Content -LiteralPath $noticePath -Value $body -Encoding UTF8 -ErrorAction SilentlyContinue
+    }
+
+    if ($script:SessionLog) {
+        Write-LogOnly '--- NOTICE / STOP ---'
+        foreach ($l in $Lines) { Write-LogOnly $l }
+        Write-LogOnly "Notice log: $noticePath"
+    }
+
+    $sLogDisp = if ($script:SessionLog) { $script:SessionLog } else { '(not started yet)' }
+    $cmdLine  = "cmd.exe /c title System Repair Notice & type `"$noticePath`" & echo. & echo Notice log: `"$noticePath`" & echo Session log: `"$sLogDisp`" & echo. & pause"
+    $runas    = Start-Process -FilePath "$env:SystemRoot\System32\runas.exe" -ArgumentList "/trustlevel:0x20000 `"$($cmdLine.Replace('"','\"'))`"" -NoNewWindow -PassThru -Wait -ErrorAction SilentlyContinue
+
+    if (-not $runas -or $runas.ExitCode -ne 0) {
+        $openedNonElev = $false
+        try {
+            Start-Process -FilePath "$env:SystemRoot\explorer.exe" -ArgumentList "`"$noticePath`"" -ErrorAction Stop
+            $openedNonElev = $true
+        } catch {}
+        Write-Host ''
+        $body | ForEach-Object { Write-Host $_ }
+        Write-Host "Notice log : $noticePath"
+        Write-Host "Session log: $sLogDisp"
+        if ($openedNonElev) {
+            Write-Host '[INFO] Opened notice log in non-elevated viewer (explorer.exe fallback); closing admin console in 5 seconds...'
+            Start-Sleep -Seconds 5
+        } else {
+            Write-Host '[WARN] Could not launch non-elevated notice window; closing in 15 seconds...'
+            Start-Sleep -Seconds 15
+        }
+    }
+
+    if ($IsElevated) {
+        [Environment]::Exit($ExitCode)
+    } else {
+        exit $ExitCode
+    }
+}
+
+function Invoke-DismFailure {
+    param([int]$Code)
+    Write-Log "[ERROR] DISM failed with exit code $Code. Extracting last 20 lines of dism.log..."
+    $dismLog = "$env:SystemRoot\Logs\DISM\dism.log"
+    if (Test-Path -LiteralPath $dismLog) {
+        Get-Content -LiteralPath $dismLog -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object {
+            Write-LogOnly "  [dism.log] $_"
+        }
+    }
+
+    $map = @{
+        '-2146498529' = @('0x800f081f / CBS_E_SOURCE_MISSING', 'DISM could not locate clean replacement source files (WSUS or mismatched media build).', 'Attach Windows 11 USB/ISO media matching your exact OS edition/build and re-run.', 'Check Group Policy for optional component installation / WSUS settings.')
+        '-2146498298' = @('0x800f0906 / CBS_E_DOWNLOAD_FAILURE', 'Unable to download repair payload from Windows Update (firewall, proxy, or offline).', 'Check internet/proxy/firewall access, or attach matching Windows 11 USB/ISO media.', 'Re-run in Local media mode (/LimitAccess) to repair completely offline.')
+        '-2146498297' = @('0x800f0907 / CBS_E_GROUPPOLICY_DISALLOWED', 'Group Policy blocked DISM from downloading repair files from Windows Update.', 'Attach matching Windows 11 USB/ISO media and re-run in Local mode.', 'Inspect HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU (UseWUServer).')
+        '-2146498283' = @('0x800f0915 / CBS_E_REPAIR_FAILED', 'DISM could not locate valid repair content for severe component store corruption.', 'Attach matching Windows 11 USB/ISO media (same build/patch level) and re-run.', 'If persistent, use Settings -> System -> Recovery -> Fix problems using Windows Update.')
+        '-2146498270' = @('0x800f0922 / CBS_E_INSTALLERS_FAILED', 'Advanced installer or servicing transaction failed (low EFI space or VPN/AV block).', 'Verify free space on the EFI/System Reserved partition and pause third-party AV/VPN.', 'Inspect %SystemRoot%\Logs\CBS\CBS.log for the failing installer or package.')
+        '-2146498511' = @('0x800f0831 / CBS_E_STORE_CORRUPTION', 'Component store is missing a manifest or prerequisite update package.', 'Search CBS.log for 0x800f0831 to identify the missing KB package.', 'Install the missing KB from Microsoft Update Catalog or run an in-place repair upgrade.')
+        '-2147010815' = @('0x80073701 / ERROR_SXS_ASSEMBLY_MISSING', 'Referenced WinSxS assembly is missing from the component store.', 'Search CBS.log for SXS_ASSEMBLY_MISSING to identify the missing component.', 'Retry with matching Windows 11 USB/ISO media or perform an in-place repair upgrade.')
+        '14081'       = @('0x80073701 / ERROR_SXS_ASSEMBLY_MISSING', 'Referenced WinSxS assembly is missing from the component store.', 'Search CBS.log for SXS_ASSEMBLY_MISSING to identify the missing component.', 'Retry with matching Windows 11 USB/ISO media or perform an in-place repair upgrade.')
+        '-2147010798' = @('0x80073712 / ERROR_SXS_COMPONENT_STORE_CORRUPT', 'WinSxS component store metadata is damaged.', 'Run Repair-WindowsImage -Online -StartComponentCleanup, then retry with matching media.', 'If corruption remains, perform an in-place repair upgrade (keeps files and apps).')
+        '14098'       = @('0x80073712 / ERROR_SXS_COMPONENT_STORE_CORRUPT', 'WinSxS component store metadata is damaged.', 'Run Repair-WindowsImage -Online -StartComponentCleanup, then retry with matching media.', 'If corruption remains, perform an in-place repair upgrade (keeps files and apps).')
+        '1726'        = @('0x800706be / RPC_S_CALL_FAILED', 'RPC call to TrustedInstaller failed (service crash or EDR/AV interference).', 'Check Event Logs for TrustedInstaller crashes and test EDR/AV exclusions.', 'Reboot the PC and retry DISM /RestoreHealth.')
+        '-2147023170' = @('0x800706be / RPC_S_CALL_FAILED', 'RPC call to TrustedInstaller failed (service crash or EDR/AV interference).', 'Check Event Logs for TrustedInstaller crashes and test EDR/AV exclusions.', 'Reboot the PC and retry DISM /RestoreHealth.')
+        '112'         = @('0x80070070 / ERROR_DISK_FULL', "Insufficient free disk space on $env:SystemDrive to stage repair files.", "Free 5-10 GB on $env:SystemDrive and run DISM /StartComponentCleanup.", 'Re-run this repair script after freeing disk space.')
+        '-2147024784' = @('0x80070070 / ERROR_DISK_FULL', "Insufficient free disk space on $env:SystemDrive to stage repair files.", "Free 5-10 GB on $env:SystemDrive and run DISM /StartComponentCleanup.", 'Re-run this repair script after freeing disk space.')
+        '1392'        = @('0x570 / ERROR_FILE_CORRUPT', 'File or directory on disk is corrupted and unreadable.', "Run chkdsk $env:SystemDrive /f and reboot to repair NTFS corruption first.", 'After chkdsk completes cleanly, re-run this repair script.')
+        '50'          = @('0x32 / ERROR_NOT_SUPPORTED', 'DISM /Online is not supported in WinPE or when MiniNT registry key exists.', 'Boot into normal Windows 11, or use offline DISM /Image:C:\ in WinPE.', 'Inspect HKLM\SYSTEM\CurrentControlSet\Control\MiniNT.')
+        '87'          = @('0x57 / ERROR_INVALID_PARAMETER', 'Invalid DISM command-line option or malformed /Source path.', 'Verify the USB/ISO media path and index (Get-WindowsImage) and check dism.log.', 'Confirm you are running native 64-bit PowerShell 5.1 / System32\dism.exe.')
+        '5'           = @('0x80070005 / E_ACCESSDENIED', 'Access denied to system files, CBS store, or USB/ISO media source.', 'Verify Administrator elevation, Read permissions on media, and AV/EDR tamper protection.', 'Inspect %SystemRoot%\Logs\DISM\dism.log for the blocked path.')
+        '-2147024891' = @('0x80070005 / E_ACCESSDENIED', 'Access denied to system files, CBS store, or USB/ISO media source.', 'Verify Administrator elevation, Read permissions on media, and AV/EDR tamper protection.', 'Inspect %SystemRoot%\Logs\DISM\dism.log for the blocked path.')
+    }
+
+    $key = "$Code"
+    if ($map.ContainsKey($key)) {
+        $info = $map[$key]
+        Show-RepairNotice -IsElevated -ExitCode $Code -Lines @(
+            "[ERROR] DISM failed with Code $Code ($($info[0])).",
+            "Cause: $($info[1])",
+            "Next Step 1: $($info[2])",
+            "Next Step 2: $($info[3])",
+            "Logs: $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log"
+        )
+    } else {
+        Show-RepairNotice -IsElevated -ExitCode $Code -Lines @(
+            "[ERROR] DISM failed with Code $Code.",
+            'Cause: Unmapped DISM/CBS error code.',
+            "Next Step 1: Inspect $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log.",
+            'Next Step 2: Attach matching Windows 11 USB/ISO media and re-run, or perform an in-place repair upgrade.'
+        )
+    }
+}
+
+function Invoke-ScheduledReboot {
+    Clear-RepairProgress
+    Restore-QuickEdit
+    Disable-SleepGuard
+    Remove-TempWim
+
+    Write-Log "[Check] Checking BitLocker pre-boot unlock status on $env:SystemDrive..."
+    try {
+        & "$env:SystemRoot\System32\manage-bde.exe" -status $env:SystemDrive 2>$null | ForEach-Object {
+            Write-LogOnly "  [BitLocker] $_"
+        }
+        $blv = Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction SilentlyContinue
+        $pinTypes = @('TpmPin','TpmStartupKey','TpmPinStartupKey','ExternalKey')
+        if ($blv -and $blv.ProtectionStatus -eq 'On' -and ($blv.KeyProtector | Where-Object { $pinTypes -contains $_.KeyProtectorType })) {
+            Write-Log "[WARN] BitLocker pre-boot PIN or Startup Key detected on $env:SystemDrive."
+            Write-Host '[WARN] BitLocker PIN/Key is enabled: this PC will wait for manual unlock at reboot.'
+        } else {
+            Write-Log '  [BitLocker] Pre-boot unlock check: OK'
+        }
+    } catch {
+        Write-Log '  [BitLocker] BitLocker module unavailable or drive unprotected.'
+    }
+
+    Write-Log '[Running] shutdown.exe /r /t 120 /d p:2:2'
+    & "$env:SystemRoot\System32\shutdown.exe" /r /t 120 /d p:2:2 /c "Windows repair script requires a restart. Save all open work immediately."
+    $rc = $LASTEXITCODE
+    if ($rc -ne 0) {
+        Write-Log "[ERROR] shutdown.exe failed with code $rc."
+        Show-RepairNotice -IsElevated -ExitCode $rc -Lines @(
+            "[ERROR] Could not schedule automatic restart (Code: $rc).",
+            'Please restart your PC manually to complete repairs.'
+        )
+    }
+
+    Write-Host ''
+    Write-Log 'Restart scheduled in 2 minutes (open applications will be closed automatically).'
+    Write-Log 'To abort the restart, press Win+R or open Command Prompt and run: shutdown /a'
+    if ($script:SessionLog) { Write-Log "[INFO] Full session log saved to: $($script:SessionLog)" }
+    Write-Host ''
+    Write-Host 'This window will remain open for 90 seconds before closing...'
+    Start-Sleep -Seconds 90
+    [Environment]::Exit(0)
+}
+
+# ============================================================================
+# MAIN EXECUTION (Wrapped in try/finally so SleepGuard & TempWim ALWAYS clean up)
+# ============================================================================
+try {
+    try { $script:OrigWindowTitle = $Host.UI.RawUI.WindowTitle } catch {}
+    Disable-QuickEdit
+
+    # Integrated session-only anti-pause runner: drag/drop or pass any .cmd/.bat/.ps1 script
+    if ($env:WRAP_TARGET) {
+        $wrapPath = $env:WRAP_TARGET
+        if (-not (Test-Path -LiteralPath $wrapPath)) {
+            Write-Host "[ERROR] Target script not found: $wrapPath"
+            exit 1
+        }
+        if ($wrapPath.Equals($ScriptPath, [StringComparison]::OrdinalIgnoreCase)) {
+            Write-Host '[ERROR] Cannot wrap windows11_repair.cmd inside itself.'
+            exit 1
+        }
+        $wrapName = [IO.Path]::GetFileName($wrapPath)
+        $wrapDir  = Split-Path -LiteralPath $wrapPath -Parent
+        $wrapExt  = [IO.Path]::GetExtension($wrapPath).ToLowerInvariant()
+        $wrapArgs = if ($env:WRAP_ARGS) { $env:WRAP_ARGS } else { '' }
+        $gTag     = if ($script:QuickEditDisabled) { 'Anti-Pause: ON' } else { 'Anti-Pause: OFF' }
+        try { $Host.UI.RawUI.WindowTitle = "[RUNNING | $gTag] $wrapName" } catch {}
+        Write-Host "[Anti-Pause] Session-only QuickEdit disabled ($gTag). Running: $wrapPath"
+        if ($wrapExt -eq '.ps1') {
+            $proc = Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" `
+                -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$wrapPath`"$wrapArgs" `
+                -WorkingDirectory $wrapDir -NoNewWindow -Wait -PassThru
+        } elseif ($wrapExt -eq '.cmd' -or $wrapExt -eq '.bat') {
+            $proc = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" `
+                -ArgumentList "/c `"`"$wrapPath`"$wrapArgs`"" `
+                -WorkingDirectory $wrapDir -NoNewWindow -Wait -PassThru
+        } else {
+            $proc = Start-Process -FilePath $wrapPath -ArgumentList $wrapArgs.Trim() `
+                -WorkingDirectory $wrapDir -NoNewWindow -Wait -PassThru
+        }
+        exit $proc.ExitCode
+    }
+
+    Invoke-TerminalSwitchPrompt -TargetScriptPath $ScriptPath -WindowTitle 'Windows 11 System Repair' -TimeoutSeconds 20
+    Update-RepairProgress -Stage 'Tier 1: Pre-Flight Checks' -Operation 'Verifying Administrator privileges and launch security' -Percent 5
+
+    Write-Host '============================================================================'
+    Write-Host '  Windows 11 System Repair Script (PowerShell 5.1) - Pre-Flight Checks'
+    Write-Host '============================================================================'
+    Write-Host "[INFO] Script directory : $ScriptDir"
+    Write-Host "[INFO] Working directory: $((Get-Location).Path) (locked to System32)"
+    Write-Host ''
+
+    # ------------------------------------------------------------------------
+    # TIER 1: ELEVATION, SECURITY LOCK, SLEEP GUARD, OS INFO & HARD BLOCKERS
+    # ------------------------------------------------------------------------
+
+    # Check 1/11: Native .NET Administrator check + optional UAC relaunch
+    Write-Host '[Check 1/11] Checking Administrator privileges (WindowsPrincipal)...'
+    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    $isAdmin   = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if (-not $isAdmin) {
+        Write-Host '  [FAIL] Not running with Administrator privileges.'
+        $ans = Read-TimedYesNo -Prompt 'Attempt to relaunch this script as Administrator via UAC?' -Label 'UAC Elevation' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -eq 'Y') {
+            Write-Host "  [Running] Elevating `"$ScriptPath`" via Start-Process -Verb RunAs..."
+            try {
+                Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" `
+                    -ArgumentList @('/c', ('"' + $ScriptPath + '"')) `
+                    -WorkingDirectory "$env:SystemRoot\System32" -Verb RunAs
+                Write-Host '  [PASS] Elevated terminal launched. Closing this non-elevated window...'
+                exit 0
+            } catch {
+                Show-RepairNotice -ExitCode 1 -Lines @(
+                    '[ERROR] UAC elevation was cancelled or blocked.',
+                    "Right-click the script and select 'Run as administrator'."
+                )
+            }
+        }
+        Show-RepairNotice -ExitCode 1 -Lines @(
+            '[ERROR] This script must be run as Administrator.',
+            "Right-click the script and select 'Run as administrator'."
+        )
+    }
+    Write-Host '  [PASS] Administrator privileges confirmed.'
+
+    # Check 1b/11: User-writable launch directory security check
+    Write-Host '[Check 1b/11] Checking launch directory security...'
+    $unsafePrefixes = @($env:USERPROFILE, $env:PUBLIC, $env:TEMP, "$env:SystemRoot\Temp") | Where-Object { $_ }
+    $normDir = $ScriptDir.TrimEnd('\') + '\'
+    foreach ($pfx in $unsafePrefixes) {
+        if ($normDir.StartsWith(($pfx.TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+            $script:UnsafeDir = $true
+            break
+        }
+    }
+    if ($script:UnsafeDir) {
+        Write-Host "  [WARN] Launch directory `"$ScriptDir`" is user-writable."
+        Write-Host '         Move this script to an admin-only folder (e.g., C:\ProgramData\IT\Scripts).'
+        $ans = Read-TimedYesNo -Prompt 'Proceed from this user-writable directory anyway?' -Label 'Launch-Dir Security' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -ne 'Y') {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                '[STOPPED] Aborted because script was launched from a user-writable directory.',
+                "Location: $ScriptDir",
+                'Move this script to an administrator-only folder and re-run.'
+            )
+        }
+        Write-Host "  [INFO] Proceeding from user-writable directory (logs redirected to $env:SystemRoot\Logs)."
+    } else {
+        Write-Host "  [PASS] `"$ScriptDir`" is outside common user-writable paths."
+    }
+
+    # Initialize per-PC log and in-process Sleep Watchdog
+    Initialize-SessionLog
+    Enable-SleepGuard
+    if ($script:QuickEditDisabled) {
+        Write-Log '[Console] QuickEdit Mode disabled (SetConsoleMode -ENABLE_QUICK_EDIT_MODE); stray clicks will not pause execution.'
+    }
+    $hostMode = if ($script:IsWindowsTerminal) { 'Windows Terminal (WT_SESSION + OSC 9;4 taskbar progress)' } else { 'Classic Console Host (conhost.exe fallback)' }
+    Write-Log "[Console] Host environment: $hostMode"
+    Write-Log '[Check 1/11] Administrator privileges confirmed.'
+    Write-Log "[Check 1b/11] Launch dir: $ScriptDir (UnsafeDir=$($script:UnsafeDir))."
+
+    # System Info: Current installed Windows edition, version, build, UBR
+    Write-Log '[System Info] Detecting installed Windows edition and build...'
+    $cv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+    $script:OsName    = "$(Get-Prop $cv 'ProductName')"
+    $script:OsEdition = "$(Get-Prop $cv 'EditionID')"
+    $script:OsVersion = "$(Get-Prop $cv 'DisplayVersion')"
+    $script:OsBuild   = "$(Get-Prop $cv 'CurrentBuild')"
+    $script:OsUbr     = "$(Get-Prop $cv 'UBR')"
+    $script:OsType    = "$(Get-Prop $cv 'InstallationType')"
+    Write-Log "  ProductName      : $($script:OsName)"
+    Write-Log "  EditionID        : $($script:OsEdition)"
+    Write-Log "  DisplayVersion   : $($script:OsVersion)"
+    Write-Log "  CurrentBuild     : $($script:OsBuild) (UBR: $($script:OsUbr))"
+    Write-Log "  InstallationType : $($script:OsType)"
+    if ($script:OsEdition -match 'Enterprise|Education|IoT') {
+        Write-Log "  [SANITY NOTE] Business/Enterprise/Education edition detected ($($script:OsEdition))."
+        Write-Log "                Standard Home/Pro consumer USBs do NOT contain $($script:OsEdition) source files."
+    }
+
+    # Check 2/11: WinPE / Safe Mode
+    Write-Log '[Check 2/11] Checking Windows runtime mode (WinPE/WinRE and Safe Mode)...'
+    if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT') {
+        Write-Log '  [FAIL] MiniNT registry key is PRESENT (WinPE/WinRE).'
+        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+            '[ERROR] Windows PE / WinRE environment detected (MiniNT key present).',
+            'DISM /Online is not supported in WinPE (Error 50). Boot into normal Windows 11 and re-run.'
+        )
+    }
+    if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Option') {
+        Write-Log '  [FAIL] SafeBoot\Option registry key is PRESENT (Safe Mode).'
+        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+            '[ERROR] Windows Safe Mode detected.',
+            'Core servicing services cannot run online repairs in Safe Mode. Boot into normal Windows 11 and re-run.'
+        )
+    }
+    Write-Log '  [PASS] Normal Windows runtime environment confirmed.'
+
+    # Check 3/11: Active servicing processes (Get-Process)
+    Write-Log '[Check 3/11] Checking for active dism, sfc, or TiWorker processes...'
+    if (Get-Process -Name 'dism' -ErrorAction SilentlyContinue) {
+        Write-Log '  [FAIL] Another dism.exe process is currently RUNNING.'
+        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+            '[ERROR] Another DISM process is already running.',
+            'Wait for the active DISM operation to finish, then re-run.'
+        )
+    }
+    if (Get-Process -Name 'sfc' -ErrorAction SilentlyContinue) {
+        Write-Log '  [FAIL] Another sfc.exe process is currently RUNNING.'
+        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+            '[ERROR] Another SFC process is already running.',
+            'Wait for the active SFC scan to finish, then re-run.'
+        )
+    }
+    if (Get-Process -Name 'TiWorker' -ErrorAction SilentlyContinue) {
+        Write-Log '  [WARN] TiWorker.exe (Windows Modules Installer Worker) is currently RUNNING.'
+        $ans = Read-TimedYesNo -Prompt 'Continue while TiWorker.exe is running?' -Label 'TiWorker.exe' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -ne 'Y') {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                '[STOPPED] Aborted while Windows Modules Installer Worker (TiWorker.exe) is active.',
+                'Wait for background Windows Update/servicing activity to finish and re-run.'
+            )
+        }
+    } else {
+        Write-Log '  [PASS] No active dism, sfc, or TiWorker processes found.'
+    }
+
+    # Check 4/11: Locale-independent NTFS dirty bit (Win32_Volume.DirtyBitSet)
+    Write-Log "[Check 4/11] Checking NTFS dirty bit on $env:SystemDrive (Win32_Volume.DirtyBitSet)..."
+    $fsOut = & "$env:SystemRoot\System32\fsutil.exe" dirty query $env:SystemDrive 2>&1
+    Write-LogOnly "  [fsutil] $($fsOut -join ' ')"
+    $vol = Get-CimInstance -ClassName Win32_Volume -Filter "DriveLetter='$env:SystemDrive'" -ErrorAction SilentlyContinue
+    $dirtyVal = Get-Prop $vol 'DirtyBitSet' $null
+    $isDirty  = ($dirtyVal -eq $true)
+    Write-Log "  [Result] Win32_Volume.DirtyBitSet = $dirtyVal"
+    if ($isDirty) {
+        Write-Log "  [WARN] Drive $env:SystemDrive is flagged as DIRTY."
+        $ans = Read-TimedYesNo -Prompt 'Continue with DISM/SFC anyway?' -Label 'NTFS Dirty Bit' -TimeoutSeconds 120 -Default 'N'
+        if ($ans -ne 'Y') {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                '[WARNING] Manual action by a technician is recommended.',
+                "Drive $env:SystemDrive is flagged as DIRTY. Do not run DISM/SFC until disk errors are resolved.",
+                "Recommended command to run manually: chkdsk $env:SystemDrive /f"
+            )
+        }
+    } else {
+        Write-Log "  [PASS] Volume $env:SystemDrive is clean (DirtyBitSet = False)."
+    }
+
+    # Check 5/11: Pending servicing reboots
+    Write-Log '[Check 5/11] Checking for pending servicing reboots (CBS, WU, pending.xml)...'
+    $rebootPending = (
+        (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
+        (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
+        (Test-Path -LiteralPath "$env:SystemRoot\WinSxS\pending.xml")
+    )
+    if ($rebootPending) {
+        Write-Log '  [WARN] Pending servicing reboot or incomplete transaction detected.'
+        $ans = Read-TimedYesNo -Prompt 'Schedule a reboot in 2 minutes? (closes open apps)' -Label 'Pending Reboot' -TimeoutSeconds 30 -Default 'Y'
+        if ($ans -eq 'Y') { Invoke-ScheduledReboot }
+        if ($ans -eq 'CANCEL') {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                '[STOPPED] Cancelled by user during pending reboot check.',
+                'Reboot your PC and re-run when ready.'
+            )
+        }
+        Write-Log '  [INFO] Continuing despite pending reboot per user selection.'
+    } else {
+        Write-Log '  [PASS] No pending servicing reboot detected.'
+    }
+
+    # ------------------------------------------------------------------------
+    # TIER 2: REPAIR SOURCE SELECTION (Ready-Drive USB / Mounted ISO / Split SWM)
+    # ------------------------------------------------------------------------
+    Write-Log '[Check 6/11] Scanning ready drives D:-Z: for Windows USB or mounted ISO media...'
+    Update-RepairProgress -Stage 'Tier 2: Repair Source' -Operation 'Scanning drives for Windows 11 USB/ISO/SWM media' -Percent 15
+    $useLocalMedia = $false
+    $dismSourceArg = $null
+    $foundMedia    = $null
+    $foundType     = $null
+    $foundSwm      = $null
+    $swmPattern    = $null
+
+    foreach ($drv in ([IO.DriveInfo]::GetDrives() | Where-Object { $_.Name -match '^[D-Z]:\\$' })) {
+        $ltr = $drv.Name.Substring(0,2)
+        if (-not $drv.IsReady) {
+            Write-Log "  [Drive] $ltr (Type: $($drv.DriveType), Format: NOT_READY)"
+            continue
+        }
+        Write-Log "  [Drive] $ltr (Type: $($drv.DriveType), Format: $($drv.DriveFormat))"
+        if (-not $foundMedia) {
+            foreach ($cand in @(
+                @{ Path = "$ltr\sources\install.wim";     Type = 'WIM' },
+                @{ Path = "$ltr\sources\install.esd";     Type = 'ESD' },
+                @{ Path = "$ltr\x64\sources\install.wim"; Type = 'WIM' },
+                @{ Path = "$ltr\x64\sources\install.esd"; Type = 'ESD' }
+            )) {
+                if (Test-Path -LiteralPath $cand.Path) {
+                    $foundMedia = $cand.Path
+                    $foundType  = $cand.Type
+                    Write-Log "    [MATCH] Found $($cand.Path)"
+                    break
+                }
+            }
+            if (-not $foundMedia -and -not $foundSwm) {
+                foreach ($swm in @("$ltr\sources\install.swm", "$ltr\x64\sources\install.swm")) {
+                    if (Test-Path -LiteralPath $swm) {
+                        $foundSwm   = $swm
+                        $swmPattern = Join-Path (Split-Path $swm -Parent) 'install*.swm'
+                        Write-Log "    [MATCH] Found split FAT32 WIM $swm"
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    $selectedFile = $null
+    $isSplitSwm   = $false
+    if ($foundMedia) {
+        $ans = Read-TimedYesNo -Prompt "Use detected media ($foundMedia) as local DISM /RestoreHealth source?" -Label 'Local USB/ISO Media' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -eq 'Y') { $selectedFile = $foundMedia }
+        elseif ($ans -eq 'CANCEL') {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[STOPPED] Cancelled during media source selection.')
+        }
+    } elseif ($foundSwm) {
+        $ans = Read-TimedYesNo -Prompt "Export an edition from split FAT32 USB ($foundSwm) to temp WIM on $env:SystemDrive?" -Label 'Split SWM Export' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -eq 'Y') { $selectedFile = $foundSwm; $isSplitSwm = $true }
+        elseif ($ans -eq 'CANCEL') {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[STOPPED] Cancelled during split USB media selection.')
+        }
+    } else {
+        Write-Log '  [PASS] No USB/ISO installation media detected on D:-Z:; using online Windows Update.'
+    }
+
+    if ($selectedFile) {
+        Write-Log "  [Running] Get-WindowsImage -ImagePath `"$selectedFile`""
+        $images = @(Get-WindowsImage -ImagePath $selectedFile)
+        foreach ($img in $images) {
+            Write-Host ("    Index {0}: {1}" -f $img.ImageIndex, $img.ImageName)
+            Write-LogOnly ("    [Image] Index=$($img.ImageIndex) Name=$($img.ImageName)")
+        }
+
+        $matchKey = switch ($script:OsEdition) {
+            'Professional' { 'Pro' }
+            'Core'         { 'Home' }
+            default        { $script:OsEdition }
+        }
+        $defaultIdx = 1
+        foreach ($img in $images) {
+            if ($img.ImageName -match [regex]::Escape($matchKey)) { $defaultIdx = $img.ImageIndex; break }
+        }
+        Write-Log "  [Auto-Match] Suggested index for $($script:OsEdition): $defaultIdx"
+
+        $rawIdx = Read-Host "Enter the Index number matching your Windows edition (default $defaultIdx)"
+        if ([string]::IsNullOrWhiteSpace($rawIdx)) { $rawIdx = "$defaultIdx" }
+        if ($rawIdx -notmatch '^[1-9][0-9]*$') {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[ERROR] Invalid image index entered.', 'Enter a positive integer index and re-run.')
+        }
+        $chosenIdx = [int]$rawIdx
+        $detail = Get-WindowsImage -ImagePath $selectedFile -Index $chosenIdx
+        $spBuild = Get-Prop $detail 'SPBuild' 'N/A'
+        Write-Log "  [Selected Media] Index=$($detail.ImageIndex) | Name=$($detail.ImageName) | Version=$($detail.Version) | SPBuild=$spBuild"
+
+        $mismatch = $false
+        if ($script:OsBuild -and ("$($detail.Version)" -notlike "*$($script:OsBuild)*")) {
+            $mismatch = $true
+            Write-Log "  [SANITY WARN] Media version ($($detail.Version)) differs from installed build ($($script:OsBuild))!"
+            if ([int]($script:OsBuild -replace '[^0-9]','0') -ge 26100) {
+                Write-Log '  [25H2/26H2 NOTE] Windows 11 24H2/25H2/26H2 use checkpoint cumulative updates; an older base ISO may trigger 0x800f081f/0x800f0915.'
+            }
+        }
+        if ($script:OsEdition -match 'Enterprise|Education' -and $detail.ImageName -notmatch 'Enterprise|Education|Business') {
+            $mismatch = $true
+            Write-Log "  [SANITY WARN] Installed edition ($($script:OsEdition)) differs from selected media ($($detail.ImageName))!"
+        }
+        if ($mismatch) {
+            $ans = Read-TimedYesNo -Prompt "Media differs from installed Windows ($($script:OsEdition) / $($script:OsBuild)). Use anyway?" -Label 'Media Mismatch' -TimeoutSeconds 90 -Default 'N'
+            if ($ans -ne 'Y') {
+                Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                    '[STOPPED] Aborted due to Windows media edition/build mismatch.',
+                    "Installed: $($script:OsName) ($($script:OsEdition), Build $($script:OsBuild))",
+                    "Selected : $($detail.ImageName) (Version $($detail.Version))",
+                    'Use matching Windows 11 media or run online Windows Update mode.'
+                )
+            }
+        }
+
+        if ($isSplitSwm) {
+            $sysDriveLtr = $env:SystemDrive.Substring(0,1)
+            $freeGb = [int][Math]::Floor((Get-PSDrive -Name $sysDriveLtr -PSProvider FileSystem).Free / 1GB)
+            Write-Log "  [Disk Check] Free space on $env:SystemDrive before .swm export: $freeGb GB (8 GB recommended)."
+            if ($freeGb -lt 8) {
+                $ans = Read-TimedYesNo -Prompt "Low disk space ($freeGb GB free) for temp WIM export. Continue anyway?" -Label 'Low-Space SWM Export' -TimeoutSeconds 90 -Default 'N'
+                if ($ans -ne 'Y') {
+                    Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                        "[STOPPED] Insufficient disk space ($freeGb GB free) for split USB export.",
+                        "Free at least 8 GB on $env:SystemDrive or run online Windows Update mode."
+                    )
+                }
+            }
+            $script:TempWim = "$env:SystemRoot\Temp\dism_usb_source.wim"
+            Remove-TempWim
+            $script:TempWim = "$env:SystemRoot\Temp\dism_usb_source.wim"
+            Update-RepairProgress -Stage 'Tier 2: Exporting Split WIM' -Operation 'Exporting FAT32 install.swm to temporary WIM' -Percent 20
+            Write-Log "  [Running] dism.exe /Export-Image /SourceImageFile:`"$selectedFile`" /SWMFile:`"$swmPattern`" /SourceIndex:$chosenIdx /DestinationImageFile:`"$($script:TempWim)`" /CheckIntegrity"
+            & "$env:SystemRoot\System32\dism.exe" /Export-Image "/SourceImageFile:$selectedFile" "/SWMFile:$swmPattern" "/SourceIndex:$chosenIdx" "/DestinationImageFile:$($script:TempWim)" /CheckIntegrity
+            if ($LASTEXITCODE -ne 0) { Invoke-DismFailure -Code $LASTEXITCODE }
+            $dismSourceArg = "/Source:WIM:$($script:TempWim):1"
+        } else {
+            $dismSourceArg = "/Source:${foundType}:${selectedFile}:${chosenIdx}"
+        }
+        $useLocalMedia = $true
+        Write-Log "  [PASS] Configured offline DISM source: $dismSourceArg /LimitAccess"
+    }
+
+    # ------------------------------------------------------------------------
+    # TIER 3: SERVICING SERVICES & ONLINE-ONLY CHECKS
+    # ------------------------------------------------------------------------
+    Update-RepairProgress -Stage 'Tier 3: Services & Connectivity' -Operation 'Checking servicing services, WSUS policy, and NCSI' -Percent 25
+    Write-Log '[Check 7/11] Checking required Windows servicing services (Get-Service)...'
+    foreach ($svcName in @('TrustedInstaller','CryptSvc')) {
+        $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+        $st  = Get-Prop $svc 'StartType' 'Missing'
+        $ss  = Get-Prop $svc 'Status' 'Missing'
+        Write-Log "  [$svcName] StartType=$st Status=$ss"
+        if (-not $svc -or $st -eq 'Disabled') {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                "[ERROR] Required servicing service '$svcName' is DISABLED or missing.",
+                "Enable '$svcName' in services.msc before running repairs."
+            )
+        }
+    }
+
+    if ($useLocalMedia) {
+        Write-Log '  [PASS] Core local servicing services enabled.'
+        Write-Log '[Check 8/11] [SKIP] Local USB/ISO mode active (/LimitAccess) - WSUS check skipped.'
+        Write-Log '[Check 9/11] [SKIP] Local USB/ISO mode active (/LimitAccess) - NCSI connectivity check skipped.'
+    } else {
+        foreach ($svcName in @('wuauserv','BITS')) {
+            $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
+            $st  = Get-Prop $svc 'StartType' 'Missing'
+            $ss  = Get-Prop $svc 'Status' 'Missing'
+            Write-Log "  [$svcName] StartType=$st Status=$ss"
+            if (-not $svc -or $st -eq 'Disabled') {
+                Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                    "[ERROR] Required online servicing service '$svcName' is DISABLED.",
+                    "Enable '$svcName' in services.msc or attach Windows 11 USB/ISO media."
+                )
+            }
+        }
+        $wu = Get-Service -Name 'wuauserv'
+        if ($wu.Status -ne 'Running') {
+            Write-Log '  [INFO] Starting wuauserv...'
+            try { Start-Service -Name 'wuauserv' -ErrorAction Stop } catch {
+                Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                    '[ERROR] Failed to start Windows Update service (wuauserv).',
+                    'Check Event Viewer or attach Windows 11 USB/ISO media for offline repair.'
+                )
+            }
+        }
+        Write-Log '  [PASS] Online servicing services enabled and wuauserv is Running.'
+
+        # Check 8/11: WSUS policy
+        Write-Log '[Check 8/11] Checking WSUS policy redirect (UseWUServer)...'
+        $au = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'UseWUServer' -ErrorAction SilentlyContinue
+        if ((Get-Prop $au 'UseWUServer' 0) -eq 1) {
+            Write-Log '  [WARN] WSUS policy (UseWUServer=1) detected; DISM /RestoreHealth may fail with 0x800f081f.'
+            $ans = Read-TimedYesNo -Prompt 'Continue despite WSUS policy?' -Label 'WSUS Policy' -TimeoutSeconds 90 -Default 'N'
+            if ($ans -ne 'Y') {
+                Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                    '[STOPPED] Aborted due to WSUS policy redirect (UseWUServer=1).',
+                    'Attach matching Windows 11 USB/ISO media and re-run, or temporarily bypass WSUS.'
+                )
+            }
+        } else {
+            Write-Log '  [PASS] No WSUS policy redirect (UseWUServer=1) detected.'
+        }
+
+        # Check 9/11: NCSI HTTP connectivity (-UseBasicParsing avoids PS 5.1 IE engine!)
+        Write-Log '[Check 9/11] Checking Microsoft NCSI connectivity (http://www.msftconnecttest.com/connecttest.txt)...'
+        $ncsiOk = $false
+        try {
+            $resp = Invoke-WebRequest -Uri 'http://www.msftconnecttest.com/connecttest.txt' -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
+            if ($resp.StatusCode -eq 200 -and $resp.Content -like '*Microsoft Connect Test*') { $ncsiOk = $true }
+        } catch {}
+        if (-not $ncsiOk) {
+            Write-Log '  [WARN] Cannot reach Microsoft NCSI endpoint (offline or captive portal).'
+            $ans = Read-TimedYesNo -Prompt 'Continue without verified Microsoft connectivity?' -Label 'NCSI Connectivity' -TimeoutSeconds 90 -Default 'N'
+            if ($ans -ne 'Y') {
+                Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                    '[STOPPED] Aborted due to no connectivity to Microsoft servers.',
+                    'Verify internet/firewall access or attach Windows 11 USB/ISO media.'
+                )
+            }
+        } else {
+            Write-Log '  [PASS] Microsoft NCSI connectivity verified ("Microsoft Connect Test" received).'
+        }
+    }
+
+    # ------------------------------------------------------------------------
+    # TIER 4: POWER SOURCE & FREE DISK SPACE
+    # ------------------------------------------------------------------------
+    Update-RepairProgress -Stage 'Tier 4: Power & Disk Space' -Operation 'Checking AC power and system drive free space' -Percent 35
+    Write-Log '[Check 10/11] Checking power source (Get-CimInstance Win32_Battery)...'
+    $bats = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)
+    $onBattery = $false
+    $batStates = @($bats | ForEach-Object { Get-Prop $_ 'BatteryStatus' $null } | Where-Object { $null -ne $_ })
+    if ($batStates.Count -gt 0 -and ($batStates | Where-Object { $_ -in @(1,4,5) })) {
+        $onBattery = $true
+        Write-Log "  [WARN] System is running on battery power (BatteryStatus: $($batStates -join ','))."
+        $ans = Read-TimedYesNo -Prompt 'Continue on battery power anyway?' -Label 'Battery Power' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -ne 'Y') {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                '[STOPPED] Aborted because device is running on battery power.',
+                'Connect AC power and re-run.'
+            )
+        }
+    } else {
+        Write-Log '  [PASS] AC power connected or desktop system.'
+    }
+
+    Write-Log "[Check 11/11] Checking free disk space on $env:SystemDrive (minimum 5 GB recommended)..."
+    $driveLtr = $env:SystemDrive.Substring(0,1)
+    $freeGb   = [int][Math]::Floor((Get-PSDrive -Name $driveLtr -PSProvider FileSystem).Free / 1GB)
+    if ($freeGb -lt 5) {
+        Write-Log "  [WARN] Low disk space on $env:SystemDrive ($freeGb GB free)."
+        $ans = Read-TimedYesNo -Prompt 'Run DISM component store analysis and cleanup now and continue?' -Label 'Low-Disk Cleanup' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -eq 'Y') {
+            Write-Log '  [Running] dism.exe /Online /Cleanup-Image /AnalyzeComponentStore'
+            & "$env:SystemRoot\System32\dism.exe" /Online /Cleanup-Image /AnalyzeComponentStore
+            if ($LASTEXITCODE -ne 0) { Invoke-DismFailure -Code $LASTEXITCODE }
+            Write-Log '  [Running] Repair-WindowsImage -Online -StartComponentCleanup'
+            $cln = Repair-WindowsImage -Online -StartComponentCleanup
+            if ($cln.RestartNeeded) { Invoke-ScheduledReboot }
+            $freeGb = [int][Math]::Floor((Get-PSDrive -Name $driveLtr -PSProvider FileSystem).Free / 1GB)
+            Write-Log "  [PASS] Cleanup complete. Free space on $env:SystemDrive is now $freeGb GB."
+        } elseif ($ans -eq 'N') {
+            $cont = Read-TimedYesNo -Prompt 'Continue with DISM/SFC without running cleanup?' -Label 'Low-Disk Continue' -TimeoutSeconds 90 -Default 'N'
+            if ($cont -ne 'Y') {
+                Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+                    "[STOPPED] Aborted due to low disk space ($freeGb GB free on $env:SystemDrive).",
+                    "Free up at least 5 GB on $env:SystemDrive and re-run."
+                )
+            }
+        } else {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[STOPPED] Cancelled during low disk space check.')
+        }
+    } else {
+        Write-Log "  [PASS] Free disk space on $env:SystemDrive is $freeGb GB (>= 5 GB threshold)."
+    }
+
+    # ------------------------------------------------------------------------
+    # REPAIR PIPELINE (CheckHealth -> ScanHealth -> Conditional Gate -> RestoreHealth -> SFC)
+    # ------------------------------------------------------------------------
+    Write-Log '============================================================================'
+    Write-Log '  All pre-flight sanity checks complete. Starting repair sequence...'
+    Write-Log '============================================================================'
+
+    Update-RepairProgress -Stage 'Step 1/4: DISM CheckHealth' -Operation 'Checking component store corruption flag' -Percent 45
+    Write-Log '[Step 1/4] Running Repair-WindowsImage -Online -CheckHealth...'
+    $chRes = Repair-WindowsImage -Online -CheckHealth
+    Write-Log "[PASS] CheckHealth complete: ImageHealthState=$($chRes.ImageHealthState), RestartNeeded=$($chRes.RestartNeeded)"
+
+    Update-RepairProgress -Stage 'Waiting for Step 2/4' -Operation '30s skippable wait before ScanHealth (press Enter to skip)' -Percent 50
+    Wait-SkippableSeconds -Seconds 30 -NextStepLabel 'Step 2/4 (ScanHealth)'
+
+    Update-RepairProgress -Stage 'Step 2/4: DISM ScanHealth' -Operation 'Scanning WinSxS component store (may take several minutes)' -Percent 55
+    Write-Log '[Step 2/4] Running Repair-WindowsImage -Online -ScanHealth (this may take several minutes)...'
+    $scRes = Repair-WindowsImage -Online -ScanHealth
+    Write-Log "[PASS] ScanHealth complete: ImageHealthState=$($scRes.ImageHealthState), RestartNeeded=$($scRes.RestartNeeded)"
+
+    if ($scRes.ImageHealthState -eq 'Healthy') {
+        Write-Log '[PASS] No component store corruption detected by ScanHealth.'
+        $ans = Read-TimedYesNo -Prompt 'No corruption was found. Run RestoreHealth and sfc /scannow anyway?' -Label 'Post-ScanHealth Override' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -eq 'N') {
+            Update-RepairProgress -Stage 'Complete (Healthy)' -Operation 'No corruption detected; repairs skipped' -Percent 100
+            Write-Log '[SKIP] Skipping RestoreHealth and sfc /scannow (component store is Healthy).'
+            Write-Log 'Repair check complete. No repairs were required.'
+            if ($script:SessionLog) { Write-Log "[INFO] Full session log saved to: $($script:SessionLog)" }
+            exit 0
+        }
+        if ($ans -ne 'Y') {
+            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[STOPPED] Cancelled by user after ScanHealth (ImageHealthState=Healthy).')
+        }
+        Write-Log '[INFO] Running RestoreHealth and sfc /scannow anyway per user selection.'
+    } else {
+        Write-Log "[WARN] Component store corruption detected ($($scRes.ImageHealthState)). Proceeding to RestoreHealth and SFC..."
+    }
+
+    Update-RepairProgress -Stage 'Waiting for Step 3/4' -Operation '30s skippable wait before RestoreHealth (press Enter to skip)' -Percent 70
+    Wait-SkippableSeconds -Seconds 30 -NextStepLabel 'Step 3/4 (RestoreHealth)'
+
+    $rhMode = if ($useLocalMedia) { 'Local USB/ISO Media' } else { 'Windows Update' }
+    Update-RepairProgress -Stage 'Step 3/4: DISM RestoreHealth' -Operation "Repairing component store via $rhMode" -Percent 75
+    if ($useLocalMedia) {
+        Write-Log "[Step 3/4] Running dism.exe /Online /Cleanup-Image /RestoreHealth $dismSourceArg /LimitAccess..."
+        & "$env:SystemRoot\System32\dism.exe" /Online /Cleanup-Image /RestoreHealth $dismSourceArg /LimitAccess
+        $rc = $LASTEXITCODE
+        Write-Log "[Result] DISM RestoreHealth exited with code $rc."
+        if ($rc -eq 3010) { Invoke-ScheduledReboot }
+        if ($rc -ne 0) { Invoke-DismFailure -Code $rc }
+    } else {
+        Write-Log '[Step 3/4] Running Repair-WindowsImage -Online -RestoreHealth (Windows Update)...'
+        $rhRes = Repair-WindowsImage -Online -RestoreHealth
+        Write-Log "[PASS] RestoreHealth complete: ImageHealthState=$($rhRes.ImageHealthState), RestartNeeded=$($rhRes.RestartNeeded)"
+        if ($rhRes.RestartNeeded) { Invoke-ScheduledReboot }
+    }
+
+    Update-RepairProgress -Stage 'Waiting for Step 4/4' -Operation '30s skippable wait before sfc /scannow (press Enter to skip)' -Percent 85
+    Wait-SkippableSeconds -Seconds 30 -NextStepLabel 'Step 4/4 (sfc /scannow)'
+
+    Update-RepairProgress -Stage 'Step 4/4: System File Checker' -Operation 'Running sfc.exe /scannow on protected system files' -Percent 90
+    Write-Log '[Step 4/4] Running System File Checker (sfc.exe /scannow)...'
+    & "$env:SystemRoot\System32\sfc.exe" /scannow
+    $sfcErr = $LASTEXITCODE
+    Write-Log "[Result] sfc.exe exited with code $sfcErr."
+
+    $cbsLog = "$env:SystemRoot\Logs\CBS\CBS.log"
+    if (Test-Path -LiteralPath $cbsLog) {
+        Write-Log '[Info] Extracting recent [SR] entries from CBS.log to session log...'
+        Select-String -LiteralPath $cbsLog -Pattern '\[SR\]' -ErrorAction SilentlyContinue |
+            Select-Object -Last 15 | ForEach-Object { Write-LogOnly "  [CBS-SR] $($_.Line)" }
+    }
+
+    Update-RepairProgress -Stage 'Complete' -Operation 'Repair sequence finished' -Percent 100
+    Write-Log 'Repair sequence complete.'
+    $reb = Read-TimedYesNo -Prompt 'Do you want to restart your PC in 2 minutes? (closes open apps)' -Label 'Final Restart' -TimeoutSeconds 60 -Default 'N'
+    if ($reb -eq 'Y') { Invoke-ScheduledReboot }
+
+    if ($sfcErr -ne 0) {
+        Show-RepairNotice -IsElevated -ExitCode $sfcErr -Lines @(
+            "[WARNING] System File Checker (sfc /scannow) exited with code $sfcErr.",
+            'Meaning: Unrepairable corrupt files found OR Windows Resource Protection could not complete.',
+            "Step 1: Filter CBS.log for [SR] entries in $env:SystemRoot\Logs\CBS\CBS.log.",
+            'Step 2: If corruption persists, re-run with matching Windows 11 USB/ISO media or perform an in-place repair upgrade.'
+        )
+    }
+
+    if ($script:SessionLog) { Write-Log "[INFO] Full session log saved to: $($script:SessionLog)" }
+    exit 0
+}
+catch {
+    $hres = $_.Exception.HResult
+    Write-Log "[ERROR] Unhandled exception (HResult=$hres): $($_.Exception.Message)"
+    $invCmd = Get-Prop $_.InvocationInfo 'MyCommand' ''
+    if ($invCmd -and "$invCmd" -like '*WindowsImage*') {
+        Invoke-DismFailure -Code $hres
+    }
+    Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+        "[ERROR] Unexpected error during repair: $($_.Exception.Message)",
+        "HResult: $hres",
+        "Logs: $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log"
+    )
+}
+finally {
+    Clear-RepairProgress
+    Restore-QuickEdit
+    Disable-SleepGuard
+    Remove-TempWim
+}
