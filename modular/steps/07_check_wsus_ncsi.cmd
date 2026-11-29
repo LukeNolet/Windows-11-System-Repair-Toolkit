@@ -11,16 +11,21 @@ if ($useLocalMedia) {
     Write-Log '[Check 8/11] [SKIP] Local USB/ISO mode active (/LimitAccess) - WSUS check skipped.'
     Write-Log '[Check 9/11] [SKIP] Local USB/ISO mode active (/LimitAccess) - NCSI connectivity check skipped.'
 } else {
-    # Check 8/11: WSUS policy
-    Write-Log '[Check 8/11] Checking WSUS policy redirect (UseWUServer)...'
-    $au = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'UseWUServer' -ErrorAction SilentlyContinue
-    if ((Get-Prop $au 'UseWUServer' 0) -eq 1) {
-        Write-Log '  [WARN] WSUS policy (UseWUServer=1) detected; DISM /RestoreHealth may fail with 0x800f081f.'
+    # Check 8/11: WSUS policy & Servicing RepairContentServerSource override
+    Write-Log '[Check 8/11] Checking WSUS policy redirect (UseWUServer & RepairContentServerSource)...'
+    $au  = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'UseWUServer' -ErrorAction SilentlyContinue
+    $srv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Servicing' -Name 'RepairContentServerSource' -ErrorAction SilentlyContinue
+    $useWu = (Get-Prop $au 'UseWUServer' 0)
+    $rcss  = (Get-Prop $srv 'RepairContentServerSource' 0)
+    if ($useWu -eq 1 -and $rcss -eq 2) {
+        Write-Log '  [PASS] WSUS policy (UseWUServer=1) is active, but RepairContentServerSource=2 permits direct Windows Update repair content.'
+    } elseif ($useWu -eq 1) {
+        Write-Log '  [WARN] WSUS policy (UseWUServer=1) detected without RepairContentServerSource=2; DISM /RestoreHealth may fail with 0x800f081f or 0x800f0954.'
         $ans = Read-TimedYesNo -Prompt 'Continue despite WSUS policy?' -Label 'WSUS Policy' -TimeoutSeconds 90 -Default 'N'
         if ($ans -ne 'Y') {
             Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
                 '[STOPPED] Aborted due to WSUS policy redirect (UseWUServer=1).',
-                'Attach matching Windows 11 USB/ISO media and re-run, or temporarily bypass WSUS.'
+                'Attach matching Windows 11 USB/ISO media and re-run, or enable RepairContentServerSource=2 in Group Policy.'
             )
         }
     } else {

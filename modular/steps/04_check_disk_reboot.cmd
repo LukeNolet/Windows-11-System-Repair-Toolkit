@@ -14,8 +14,17 @@ Write-LogOnly "  [fsutil] $($fsOut -join ' ')"
 $vol = Get-CimInstance -ClassName Win32_Volume -Filter "DriveLetter='$env:SystemDrive'" -ErrorAction SilentlyContinue
 $dirtyVal = Get-Prop $vol 'DirtyBitSet' $null
 $isDirty  = ($dirtyVal -eq $true)
-Write-Log "  [Result] Win32_Volume.DirtyBitSet = $dirtyVal"
-if ($isDirty) {
+Write-Log "  [Result] Win32_Volume.DirtyBitSet = $(if ($null -eq $dirtyVal) { '(unverified/null)' } else { $dirtyVal })"
+if ($null -eq $dirtyVal) {
+    Write-Log "  [WARN] Could not verify NTFS dirty bit on $env:SystemDrive via CIM (Win32_Volume returned null); review fsutil output in session log."
+    $ans = Read-TimedYesNo -Prompt 'NTFS dirty bit could not be verified via CIM. Continue anyway?' -Label 'NTFS Dirty Bit Unverified' -TimeoutSeconds 90 -Default 'N'
+    if ($ans -ne 'Y') {
+        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+            '[WARNING] Could not verify NTFS volume health via Win32_Volume.DirtyBitSet.',
+            "Inspect fsutil dirty query $env:SystemDrive output in the session log or verify WMI health before retrying."
+        )
+    }
+} elseif ($isDirty) {
     Write-Log "  [WARN] Drive $env:SystemDrive is flagged as DIRTY."
     $ans = Read-TimedYesNo -Prompt 'Continue with DISM/SFC anyway?' -Label 'NTFS Dirty Bit' -TimeoutSeconds 120 -Default 'N'
     if ($ans -ne 'Y') {
@@ -33,6 +42,8 @@ if ($isDirty) {
 Write-Log '[Check 5/11] Checking for pending servicing reboots (CBS, WU, pending.xml)...'
 $rebootPending = (
     (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
+    (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootInProgress') -or
+    (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\PackagesPending') -or
     (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
     (Test-Path -LiteralPath "$env:SystemRoot\WinSxS\pending.xml")
 )

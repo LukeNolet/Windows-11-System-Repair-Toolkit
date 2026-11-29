@@ -16,14 +16,16 @@ $script:OsType    = ''
 
 # System Info: Current installed Windows edition, version, build, UBR
 Write-Log '[System Info] Detecting installed Windows edition and build...'
-$cv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
-$script:OsName    = "$(Get-Prop $cv 'ProductName')"
+$cv        = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+$osCim     = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue
+$osCaption = "$(Get-Prop $osCim 'Caption')".Trim()
+$script:OsName    = if ($osCaption) { $osCaption } else { "$(Get-Prop $cv 'ProductName')" }
 $script:OsEdition = "$(Get-Prop $cv 'EditionID')"
 $script:OsVersion = "$(Get-Prop $cv 'DisplayVersion')"
 $script:OsBuild   = "$(Get-Prop $cv 'CurrentBuild')"
 $script:OsUbr     = "$(Get-Prop $cv 'UBR')"
 $script:OsType    = "$(Get-Prop $cv 'InstallationType')"
-Write-Log "  ProductName      : $($script:OsName)"
+Write-Log "  OS Name          : $($script:OsName)"
 Write-Log "  EditionID        : $($script:OsEdition)"
 Write-Log "  DisplayVersion   : $($script:OsVersion)"
 Write-Log "  CurrentBuild     : $($script:OsBuild) (UBR: $($script:OsUbr))"

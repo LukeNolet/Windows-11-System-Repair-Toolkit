@@ -48,7 +48,7 @@ foreach ($pfx in $unsafePrefixes) {
 }
 if ($script:UnsafeDir) {
     Write-Host "  [WARN] Launch directory `"$ScriptDir`" is user-writable."
-    Write-Host '         Move this script to an admin-only folder (e.g., C:\ProgramData\IT\Scripts).'
+    Write-Host '         Move this script to an admin-only folder (e.g., C:\ProgramData\Scripts).'
     $ans = Read-TimedYesNo -Prompt 'Proceed from this user-writable directory anyway?' -Label 'Launch-Dir Security' -TimeoutSeconds 90 -Default 'N'
     if ($ans -ne 'Y') {
         Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
@@ -67,6 +67,8 @@ Initialize-SessionLog
 Enable-SleepGuard
 if ($script:QuickEditDisabled) {
     Write-Log '[Console] QuickEdit Mode disabled (SetConsoleMode -ENABLE_QUICK_EDIT_MODE); stray clicks will not pause execution.'
+} elseif ($script:QuickEditReason) {
+    Write-Log "[Console] [WARN] QuickEdit anti-pause unavailable: $($script:QuickEditReason)."
 }
 $hostMode = if ($script:IsWindowsTerminal) { 'Windows Terminal (WT_SESSION + OSC 9;4 taskbar progress)' } else { 'Classic Console Host (conhost.exe fallback)' }
 Write-Log "[Console] Host environment: $hostMode"

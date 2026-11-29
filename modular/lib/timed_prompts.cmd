@@ -78,3 +78,67 @@ function Wait-SkippableSeconds {
     }
     Write-Log "[Wait] Resuming for $NextStepLabel."
 }
+
+function Read-TimedIndex {
+    param(
+        [Parameter(Mandatory)][string]$Prompt,
+        [Parameter(Mandatory)][string]$Label,
+        [Parameter(Mandatory)][int[]]$ValidIndices,
+        [Parameter(Mandatory)][int]$DefaultIndex,
+        [int]$TimeoutSeconds = 90
+    )
+    $validList = ($ValidIndices -join ', ')
+    Write-Log "  [Prompt] $Label (Valid: $validList; ${TimeoutSeconds}s, default $DefaultIndex)..."
+    Write-Host "$Prompt [Valid: $validList] (Defaults to $DefaultIndex in ${TimeoutSeconds}s): " -NoNewline
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $buf      = ''
+    $result   = $null
+    $lastSec  = -1
+    try {
+        while ((Get-Date) -lt $deadline) {
+            $rem = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+            if ($rem -ne $lastSec) {
+                $lastSec = $rem
+                Update-RepairProgress -Stage "Waiting for Input: $Label" -Operation "Enter index ($validList) + Enter (defaults to $DefaultIndex in ${rem}s; Esc cancels)" -Percent $script:ProgPct -SecondsRemaining $rem -Paused
+            }
+            if ([Console]::KeyAvailable) {
+                $key = [Console]::ReadKey($true)
+                if ($key.Key -eq 'Escape') {
+                    Write-Host ' CANCEL'
+                    $result = -1
+                    break
+                } elseif ($key.Key -eq 'Enter') {
+                    if ([string]::IsNullOrWhiteSpace($buf)) {
+                        Write-Host "$DefaultIndex"
+                        $result = $DefaultIndex
+                    } else {
+                        Write-Host ''
+                        $parsed = 0
+                        if ([int]::TryParse($buf, [ref]$parsed)) { $result = $parsed } else { $result = 0 }
+                    }
+                    break
+                } elseif ($key.Key -eq 'Backspace') {
+                    if ($buf.Length -gt 0) {
+                        $buf = $buf.Substring(0, $buf.Length - 1)
+                        Write-Host "`b `b" -NoNewline
+                    }
+                } elseif ($key.KeyChar -match '^[0-9]$' -and $buf.Length -lt 4) {
+                    $buf += $key.KeyChar
+                    Write-Host $key.KeyChar -NoNewline
+                }
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        if ($null -eq $result) {
+            Write-Host "$DefaultIndex (timeout)"
+            $result = $DefaultIndex
+        }
+    } catch {
+        Write-Host "$DefaultIndex (non-interactive fallback)"
+        $result = $DefaultIndex
+    } finally {
+        Update-RepairProgress -Stage $script:ProgStage -Operation $script:ProgOp -Percent $script:ProgPct
+    }
+    Write-Log "  [Choice] $Label result: $result"
+    return $result
+}

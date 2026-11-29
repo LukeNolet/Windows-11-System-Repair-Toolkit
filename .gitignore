@@ -11,3 +11,10 @@ dism_usb_source.wim
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Node.js / Web workbench build artifacts
+node_modules/
+dist/
+.env
+.env.local
+

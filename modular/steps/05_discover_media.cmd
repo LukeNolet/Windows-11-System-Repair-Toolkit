@@ -90,21 +90,42 @@ if ($selectedFile) {
     }
     Write-Log "  [Auto-Match] Suggested index for $($script:OsEdition): $defaultIdx"
 
-    $rawIdx = Read-Host "Enter the Index number matching your Windows edition (default $defaultIdx)"
-    if ([string]::IsNullOrWhiteSpace($rawIdx)) { $rawIdx = "$defaultIdx" }
-    if ($rawIdx -notmatch '^[1-9][0-9]*$') {
-        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[ERROR] Invalid image index entered.', 'Enter a positive integer index and re-run.')
+    $validIndices = @($images | ForEach-Object { [int]$_.ImageIndex })
+    $chosenIdx = Read-TimedIndex -Prompt 'Enter the Index number matching your Windows edition' -Label 'Media Image Index' -ValidIndices $validIndices -DefaultIndex $defaultIdx -TimeoutSeconds 90
+    if ($chosenIdx -lt 0) {
+        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[STOPPED] Cancelled during Windows media image index selection.')
     }
-    $chosenIdx = [int]$rawIdx
+    if ($validIndices -notcontains $chosenIdx) {
+        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
+            "[ERROR] Invalid image index entered ($chosenIdx).",
+            "Valid indices for this media: $($validIndices -join ', ').",
+            'Re-run and select a valid image index.'
+        )
+    }
     $detail = Get-WindowsImage -ImagePath $selectedFile -Index $chosenIdx
     $spBuild = Get-Prop $detail 'SPBuild' 'N/A'
     Write-Log "  [Selected Media] Index=$($detail.ImageIndex) | Name=$($detail.ImageName) | Version=$($detail.Version) | SPBuild=$spBuild"
 
-    $mismatch = $false
-    if ($script:OsBuild -and ("$($detail.Version)" -notlike "*$($script:OsBuild)*")) {
+    $mismatch   = $false
+    $osBuildInt = 0
+    [void][int]::TryParse(($script:OsBuild -replace '[^0-9]',''), [ref]$osBuildInt)
+    $mediaBuildInt = 0
+    [version]$mediaVer = $null
+    if ([version]::TryParse("$($detail.Version)", [ref]$mediaVer)) {
+        $mediaBuildInt = $mediaVer.Build
+    }
+    $buildDiffers = $false
+    if ($osBuildInt -gt 0) {
+        if ($mediaBuildInt -gt 0) {
+            $buildDiffers = ($mediaBuildInt -ne $osBuildInt)
+        } else {
+            $buildDiffers = ("$($detail.Version)" -notlike "*$osBuildInt*")
+        }
+    }
+    if ($buildDiffers) {
         $mismatch = $true
         Write-Log "  [SANITY WARN] Media version ($($detail.Version)) differs from installed build ($($script:OsBuild))!"
-        if ([int]($script:OsBuild -replace '[^0-9]','0') -ge 26100) {
+        if ($osBuildInt -ge 26100) {
             Write-Log '  [25H2/26H2 NOTE] Windows 11 24H2/25H2/26H2 use checkpoint cumulative updates; an older base ISO may trigger 0x800f081f/0x800f0915.'
         }
     }

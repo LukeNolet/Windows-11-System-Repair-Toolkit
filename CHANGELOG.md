@@ -4,6 +4,26 @@ All notable changes to the Windows 11 System Repair Suite are documented in this
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html), formatted for clean rendering in GitHub Flavored Markdown.
 
+## [1.10.0] - 2026-11-29
+
+### Security
+- Hardened `Show-RepairNotice` (`modular/lib/notice_dialog.cmd` and standalone `windows11_repair.cmd`) to redirect notice logs containing `cmd.exe` metacharacters (`&`, `%`, `^`, `(`, `)`, `!`, `|`, `<`, `>`, `"`) to `%SystemRoot%\Logs` and sanitize displayed paths before invoking `runas /trustlevel:0x20000`.
+- Added explicit `ConstrainedLanguage` / `Add-Type` detection in `Enable-SleepGuard` (`modular/lib/sleep_guard.cmd`), `Disable-QuickEdit` (`modular/lib/quickedit_guard.cmd`), `modular/steps/01_check_admin_dir.cmd`, and standalone `windows11_repair.cmd` so WDAC/AppLocker environments log a clear warning when Win32 guards cannot compile ([PowerShell `about_Language_Modes`](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_language_modes?view=powershell-5.1)).
+
+### Fixed
+- Replaced blocking `Read-Host` in Check 6 (`modular/steps/05_discover_media.cmd` and standalone `windows11_repair.cmd`) with a timed, bounds-checked `Read-TimedIndex` prompt (`modular/lib/timed_prompts.cmd`, 90s default auto-matched index, live `[PAUSED]` countdown, Escape cancel) and validated the selected index against `Get-WindowsImage` results ([`Get-WindowsImage`](https://learn.microsoft.com/en-us/powershell/module/dism/get-windowsimage?view=windowsserver2025-ps)).
+- Fixed Check 6 build-number comparison to parse `[version]` (`$mediaVer.Build`) and strip non-digits (`''` instead of `'0'`) before evaluating the `>= 26100` 24H2/25H2/26H2 checkpoint CU mismatch guard.
+- Verified `SetThreadExecutionState` non-zero return values before marking the sleep watchdog active ([`SetThreadExecutionState`](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate)).
+- Updated OS Name detection (`modular/steps/02_os_info.cmd` and standalone `windows11_repair.cmd`) to read `Win32_OperatingSystem.Caption` (with Registry `ProductName` fallback) so Windows 11 logs accurately report Windows 11 instead of legacy `"Windows 10"` compatibility strings ([`Win32_OperatingSystem`](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-operatingsystem)).
+- Distinguished null `Win32_Volume.DirtyBitSet` responses from `False` in Check 4 (`modular/steps/04_check_disk_reboot.cmd` and standalone `windows11_repair.cmd`) so broken WMI/CIM repositories trigger a warning prompt instead of a false `[PASS]` ([`Win32_Volume`](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/aa394515(v=vs.85))).
+- Expanded Check 5 pending reboot detection (`modular/steps/04_check_disk_reboot.cmd` and standalone `windows11_repair.cmd`) to include CBS `RebootInProgress` and `PackagesPending`.
+- Refined Check 10 multi-battery AC detection (`modular/steps/08_check_power_disk.cmd` and standalone `windows11_repair.cmd`) so laptops with any battery reporting AC/charging (`2, 6, 7, 8, 9`) do not false-warn ([`Win32_Battery`](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-battery)).
+- Fixed library count comments (`9` -> `10`) in `modular/windows11_repair.cmd` and updated the generic folder example in Check 1b to `C:\ProgramData\Scripts`.
+
+### Added
+- Added `RepairContentServerSource=2` detection in Check 8 (`modular/steps/07_check_wsus_ncsi.cmd` and standalone `windows11_repair.cmd`) so WSUS-managed devices configured to pull repair content directly from Windows Update pass cleanly, and added `0x800f0954` (`-2146498220`) to `Invoke-DismFailure` (`modular/lib/dism_errors.cmd` and standalone `windows11_repair.cmd`) ([Configure a Windows Repair Source](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/configure-a-windows-repair-source?view=windows-11)).
+- Added `scripts/verify_toolkit.mjs` to deterministically verify pure-ASCII CRLF encoding, `#===PS1_START===` markers, zero deprecated APIs, and standalone/modular parity.
+
 ## [1.9.0] - 2026-11-29
 
 ### Security

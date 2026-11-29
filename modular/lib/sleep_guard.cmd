@@ -21,22 +21,35 @@ public static class Win32SleepGuard {
 "@ -ErrorAction SilentlyContinue
 
 function Enable-SleepGuard {
+    $langMode = $ExecutionContext.SessionState.LanguageMode
+    if ($langMode -ne 'FullLanguage' -or -not ('Win32SleepGuard' -as [type])) {
+        Write-Log "[Watchdog] [WARN] In-process sleep guard unavailable (LanguageMode=$langMode; WDAC/AppLocker/CLM may block Add-Type)."
+        return
+    }
     try {
-        [void][Win32SleepGuard]::SetThreadExecutionState(
+        $prev = [Win32SleepGuard]::SetThreadExecutionState(
             [Win32SleepGuard]::ES_CONTINUOUS -bor [Win32SleepGuard]::ES_SYSTEM_REQUIRED
         )
-        $script:SleepLocked = $true
-        Write-Log '[Watchdog] In-process sleep guard enabled (SetThreadExecutionState ES_CONTINUOUS|ES_SYSTEM_REQUIRED).'
+        if ($prev -ne 0) {
+            $script:SleepLocked = $true
+            Write-Log '[Watchdog] In-process sleep guard enabled (SetThreadExecutionState ES_CONTINUOUS|ES_SYSTEM_REQUIRED).'
+        } else {
+            Write-Log '[Watchdog] [WARN] SetThreadExecutionState returned 0 (NULL); sleep guard was not armed.'
+        }
     } catch {
-        Write-Log "[Watchdog] Could not enable sleep guard: $($_.Exception.Message)"
+        Write-Log "[Watchdog] [WARN] Could not enable sleep guard: $($_.Exception.Message)"
     }
 }
 
 function Disable-SleepGuard {
     if ($script:SleepLocked) {
         try {
-            [void][Win32SleepGuard]::SetThreadExecutionState([Win32SleepGuard]::ES_CONTINUOUS)
-            Write-Log '[Watchdog] Sleep guard released (SetThreadExecutionState ES_CONTINUOUS); normal sleep timers restored.'
+            $prev = [Win32SleepGuard]::SetThreadExecutionState([Win32SleepGuard]::ES_CONTINUOUS)
+            if ($prev -ne 0) {
+                Write-Log '[Watchdog] Sleep guard released (SetThreadExecutionState ES_CONTINUOUS); normal sleep timers restored.'
+            } else {
+                Write-Log '[Watchdog] [WARN] SetThreadExecutionState returned 0 while releasing sleep guard.'
+            }
         } catch {}
         $script:SleepLocked = $false
     }

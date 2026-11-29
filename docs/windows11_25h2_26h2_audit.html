@@ -407,9 +407,21 @@
           <td><span class="status-pass">PASS</span></td>
         </tr>
         <tr>
+          <td>Constrained Language (WDAC)</td>
+          <td><a href="https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_language_modes?view=powershell-5.1" target="_blank" rel="noopener noreferrer">about_Language_Modes</a> blocks runtime <code>Add-Type</code> C# compilation under <code>ConstrainedLanguage</code>.</td>
+          <td><code>Enable-SleepGuard</code> and <code>Disable-QuickEdit</code> check <code>LanguageMode</code>, verify non-zero <code>SetThreadExecutionState</code> returns, and log explicit warnings if Win32 guards cannot compile.</td>
+          <td><span class="status-pass">PASS</span></td>
+        </tr>
+        <tr>
+          <td>WSUS Repair Source Override</td>
+          <td><a href="https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/configure-a-windows-repair-source?view=windows-11" target="_blank" rel="noopener noreferrer">Configure a Windows Repair Source</a> allows <code>RepairContentServerSource=2</code> to bypass WSUS (<code>UseWUServer=1</code>) for DISM repair payloads (<code>0x800f081f</code> / <code>0x800f0954</code>).</td>
+          <td>Check 8 checks both <code>UseWUServer</code> and <code>RepairContentServerSource</code>; <code>Invoke-DismFailure</code> decodes <code>0x800f0954</code> alongside 14 other DISM/CBS HRESULTs.</td>
+          <td><span class="status-pass">PASS</span></td>
+        </tr>
+        <tr>
           <td>Non-Elevated Notice</td>
           <td><code>runas /trustlevel:0x20000</code> depends on SAFER/SRP, which appears on <a href="https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features" target="_blank" rel="noopener noreferrer">Deprecated Features</a>.</td>
-          <td>Works today on 25H2/26H2, and <code>Show-RepairNotice</code> checks exit code with an automatic 15-second inline fallback.</td>
+          <td>Works today on 25H2/26H2; <code>Show-RepairNotice</code> sanitizes <code>cmd.exe</code> metacharacters and falls back to non-elevated <code>explorer.exe</code> and a 15-second inline notice.</td>
           <td><span class="status-watch">WATCH</span></td>
         </tr>
       </tbody>
@@ -493,6 +505,13 @@
       <li><a href="https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/foreach-object?view=powershell-7.6" target="_blank" rel="noopener noreferrer">ForEach-Object (-Parallel introduced in PowerShell 7.0) — Microsoft Learn</a></li>
       <li><a href="https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_thread_jobs?view=powershell-7.6" target="_blank" rel="noopener noreferrer">about_Thread_Jobs (PowerShell 6+ / Gallery) — Microsoft Learn</a></li>
       <li><a href="https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-frequently-asked-questions" target="_blank" rel="noopener noreferrer">NCSI Frequently Asked Questions — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate" target="_blank" rel="noopener noreferrer">SetThreadExecutionState function (Win32 return value specification) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_language_modes?view=powershell-5.1" target="_blank" rel="noopener noreferrer">about_Language_Modes (PowerShell 5.1 ConstrainedLanguage &amp; Add-Type) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/configure-a-windows-repair-source?view=windows-11" target="_blank" rel="noopener noreferrer">Configure a Windows Repair Source (WSUS &amp; RepairContentServerSource) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/powershell/module/dism/get-windowsimage?view=windowsserver2025-ps" target="_blank" rel="noopener noreferrer">Get-WindowsImage (Dism PowerShell Module) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-operatingsystem" target="_blank" rel="noopener noreferrer">Win32_OperatingSystem class (Caption vs. legacy ProductName) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-battery" target="_blank" rel="noopener noreferrer">Win32_Battery class (BatteryStatus values 1–11) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/aa394515(v=vs.85)" target="_blank" rel="noopener noreferrer">Win32_Volume class (DirtyBitSet) — Microsoft Learn</a></li>
     </ol>
   </section>
 </main>

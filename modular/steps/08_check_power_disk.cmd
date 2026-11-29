@@ -15,7 +15,9 @@ Write-Log '[Check 10/11] Checking power source (Get-CimInstance Win32_Battery)..
 $bats = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)
 $onBattery = $false
 $batStates = @($bats | ForEach-Object { Get-Prop $_ 'BatteryStatus' $null } | Where-Object { $null -ne $_ })
-if ($batStates.Count -gt 0 -and ($batStates | Where-Object { $_ -in @(1,4,5) })) {
+$hasAcOrCharging = [bool]($batStates | Where-Object { $_ -in @(2,6,7,8,9) })
+$hasDischarging  = [bool]($batStates | Where-Object { $_ -in @(1,4,5) })
+if ($batStates.Count -gt 0 -and -not $hasAcOrCharging -and $hasDischarging) {
     $onBattery = $true
     Write-Log "  [WARN] System is running on battery power (BatteryStatus: $($batStates -join ','))."
     $ans = Read-TimedYesNo -Prompt 'Continue on battery power anyway?' -Label 'Battery Power' -TimeoutSeconds 90 -Default 'N'

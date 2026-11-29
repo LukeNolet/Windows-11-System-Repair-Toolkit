@@ -23,7 +23,7 @@ if ($PSVersionTable.PSVersion.Major -lt 5) { Write-Host '[ERROR] PowerShell 5.1 
 .SYNOPSIS
     Windows 11 System Repair Script - Fully Modular Orchestrator (PowerShell 5.1)
 .DESCRIPTION
-    Dot-sources 9 reusable lib\*.cmd utility modules and executes 11 granular steps\*.cmd
+    Dot-sources 10 reusable lib\*.cmd utility modules and executes 11 granular steps\*.cmd
     modules inside one shared elevated PowerShell 5.1 session. Also supports drag-and-drop
     any .cmd/.bat/.ps1 script onto windows11_repair.cmd for session-only anti-pause execution.
 #>
@@ -88,7 +88,7 @@ foreach ($rel in ($libModules + $stepModules)) {
     }
 }
 
-# Load all 9 reusable library modules into the shared session scope
+# Load all 10 reusable library modules into the shared session scope
 foreach ($lib in $libModules) {
     . (Get-CmdModuleBlock -RelativePath $lib)
 }

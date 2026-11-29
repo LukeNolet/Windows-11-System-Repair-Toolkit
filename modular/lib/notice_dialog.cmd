@@ -21,7 +21,7 @@ function Show-RepairNotice {
     $noticePrimary  = Join-Path $ScriptDir 'dism_repair_notice.log'
     $noticeFallback = Join-Path "$env:SystemRoot\Logs" 'dism_repair_notice.log'
     $noticePath     = $noticePrimary
-    if ($script:UnsafeDir -or (Test-IsReparsePoint $noticePath)) {
+    if ($script:UnsafeDir -or ($noticePath -match '[&%^()!|<>"]') -or (Test-IsReparsePoint $noticePath)) {
         $noticePath = $noticeFallback
     }
 
@@ -49,7 +49,9 @@ function Show-RepairNotice {
     }
 
     $sLogDisp = if ($script:SessionLog) { $script:SessionLog } else { '(not started yet)' }
-    $cmdLine  = "cmd.exe /c title System Repair Notice & type `"$noticePath`" & echo. & echo Notice log: `"$noticePath`" & echo Session log: `"$sLogDisp`" & echo. & pause"
+    $nPathCmd = ($noticePath -replace '[&%^()!|<>"]', '_')
+    $sLogCmd  = ($sLogDisp   -replace '[&%^()!|<>"]', '_')
+    $cmdLine  = "cmd.exe /c title System Repair Notice & type `"$nPathCmd`" & echo. & echo Notice log: `"$nPathCmd`" & echo Session log: `"$sLogCmd`" & echo. & pause"
     $runas    = Start-Process -FilePath "$env:SystemRoot\System32\runas.exe" -ArgumentList "/trustlevel:0x20000 `"$($cmdLine.Replace('"','\"'))`"" -NoNewWindow -PassThru -Wait -ErrorAction SilentlyContinue
 
     if (-not $runas -or $runas.ExitCode -ne 0) {

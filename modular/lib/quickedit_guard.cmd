@@ -9,6 +9,7 @@ exit /b 1
 #===PS1_START===
 $script:QuickEditDisabled = $false
 $script:OrigConsoleMode   = [uint32]0
+$script:QuickEditReason   = ''
 
 Add-Type -TypeDefinition @"
 using System;
@@ -41,13 +42,23 @@ public static class Win32ConsoleGuard {
 
 function Disable-QuickEdit {
     if (-not $script:QuickEditDisabled) {
+        $langMode = $ExecutionContext.SessionState.LanguageMode
+        if ($langMode -ne 'FullLanguage' -or -not ('Win32ConsoleGuard' -as [type])) {
+            $script:QuickEditReason = "LanguageMode=$langMode (WDAC/AppLocker/CLM may block Add-Type)"
+            return
+        }
         try {
             [uint32]$orig = 0
             if ([Win32ConsoleGuard]::DisableQuickEdit([ref]$orig)) {
                 $script:OrigConsoleMode   = $orig
                 $script:QuickEditDisabled = $true
+                $script:QuickEditReason   = ''
+            } else {
+                $script:QuickEditReason = 'SetConsoleMode returned false (non-interactive or redirected stdin)'
             }
-        } catch {}
+        } catch {
+            $script:QuickEditReason = $_.Exception.Message
+        }
     }
 }
 
