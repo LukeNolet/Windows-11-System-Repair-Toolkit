@@ -1,3 +1,3 @@
 # Windows 11 System Repair Toolkit
 
-Initial 4-tier pre-flight checks and 4-step DISM/SFC repair pipeline.
+Includes session-only QuickEdit anti-pause, live Write-Progress + [PAUSED] title indicators, and integrated drag-and-drop anti-pause runner.
