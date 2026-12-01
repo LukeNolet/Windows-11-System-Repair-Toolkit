@@ -4,6 +4,17 @@ All notable changes to the Windows 10 and Windows 11 System Repair Toolkit are d
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html), formatted for clean rendering in GitHub Flavored Markdown.
 
+## [Unreleased]
+
+### Changed
+- **PDF guide rebuilt for 2.1.1.** It described 2.0.0 (no typed confirmations, no running
+  indicator) and used claims such as "hardened" and "zero removed APIs". It now has a
+  source file, `docs/guide/guide.html`, built with `node tools/build-guide.mjs` (as in the
+  Event Viewer repository), and its sources page is copied from the README.
+- README: badge row like the other toolkit repositories, and a plain opening sentence that
+  says what the scripts fix.
+- `.gitattributes`: `*.pdf binary`, as in the other toolkit repositories.
+
 ## [2.1.1] - 2026-12-01
 
 ### Changed

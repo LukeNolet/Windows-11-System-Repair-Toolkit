@@ -34,7 +34,8 @@ The `.cmd` files on the `main` branch are the truth. Everything else describes t
 | `windows_repair_compat.cmd` | Windows 10 and Windows 11 24H2 and older | hand-maintained, same functions |
 | `modular/` | Same functions split into `lib\*.cmd`, `steps\*.cmd`, `lib\components\*.ps1` | hand-maintained, same functions |
 | `README.md`, `modular/README.txt`, `CHANGELOG.md` | Documentation | the scripts |
-| `docs/windows11_repair_guide.pdf` | Printable guide | README, CHANGELOG, scripts |
+| `docs/guide/guide.html` | Source of the PDF guide (edit this, never the PDF) | README, CHANGELOG, scripts |
+| `docs/windows11_repair_guide.pdf` | Printable guide, built by `node tools/build-guide.mjs` | `docs/guide/guide.html` |
 | `docs/windows11_25h2_26h2_audit.html` | Compatibility report (written for 2.0.0, has a note on top) | README, scripts |
 | `server.ts`, `src/` | Web workbench (simulator, error lookup, script explorer) | scripts, `src/data/toolkitData.ts` |
 
@@ -80,7 +81,9 @@ Quote these from the scripts. Do not paraphrase them into something the scripts 
 
 Do:
 - Start from `README.md` and `CHANGELOG.md` on `main`, then check each claim against the
-  scripts. Keep the same file path `docs/windows11_repair_guide.pdf`.
+  scripts. Edit `docs/guide/guide.html` (write `{{VERSION}}` where the version goes), then
+  run `node tools/build-guide.mjs` (needs Playwright with Chromium). Keep the same file
+  path `docs/windows11_repair_guide.pdf` and commit the HTML and the PDF together.
 - Put the current version on the cover and in the footer.
 - Use the console output format above in screenshots and diagrams: step lines, `[PASS]`,
   `[WARN]`, `[INFO]`, `[SKIP]`, `[STOPPED]`, `[ERROR]` tags, typed confirmation boxes, the
