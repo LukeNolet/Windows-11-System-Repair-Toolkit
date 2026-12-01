@@ -6,7 +6,60 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-01
+
+Found by a line-by-line audit of every repair function. All three editions changed together.
+
+### Fixed
+- **Split image export could repair from the wrong edition.** The temporary image was always
+  `%SystemRoot%\Temp\dism_usb_source.wim`. `/Export-Image` appends to an existing file, so
+  if an earlier copy could not be deleted (still open, or left by an interrupted run), the
+  new export became index 2 while RestoreHealth read index 1. Each run now exports to a new
+  `dism_usb_source_<id>.wim`, and plain leftover files from earlier runs are removed first
+  (links are never followed).
+- `Remove-TempWim` said "Removed" even when the file could not be deleted. It now checks and
+  prints a warning with the path.
+- Media that DISM lists with no editions stopped the run with an "Unexpected error"
+  (empty index list). It now stops with a clear notice (exit code 2) and the command to
+  check the media.
+- `sfc /scannow` on a non-English Windows: SFC prints its result in the display language, so
+  the English messages never matched and the result fell back to the exit code alone. The
+  result is now read from the `[SR]` lines SFC wrote to `CBS.log` during this scan
+  (`Verify complete`, `Repairing corrupted file`, `Cannot repair member file`), which are in
+  English on every Windows. The session log now copies the `[SR]` lines of this scan only,
+  not lines from older scans.
+- A restart offer when a restart or shutdown was already scheduled reported
+  "shutdown.exe failed with code 1190". It now says one is already scheduled
+  (`ERROR_SHUTDOWN_IS_SCHEDULED`) and how to cancel it.
+- Ctrl+C during the run left the session log without an ending and called the run
+  "failed". The window and the log now say which step was interrupted, print the run
+  summary, and call the run "cancelled".
+
 ### Added
+- Launch folder check: besides Downloads, Desktop, `%TEMP%` and the other profile folders,
+  it now reads the permissions of the script and its folder (by SID, so any display
+  language works). A folder made at the root of `C:`, such as `C:\Scripts`, inherits
+  "Modify" for Authenticated Users and is now treated as user-writable. A FAT32 or exFAT
+  fixed drive counts as user-writable; a removable USB stick does not.
+- DISM error notice: `0x80070020 ERROR_SHARING_VIOLATION`, `0x8007000E ERROR_OUTOFMEMORY`
+  and `0xC000013A STATUS_CONTROL_C_EXIT` (also in the web workbench error lookup).
+- A note when ScanHealth reports the store cannot be repaired (RestoreHealth may still
+  fail; an in-place repair upgrade is the next step) or when its text is not recognised.
+- The repair code reaches 64-bit `dism.exe`, `sfc.exe`, `fsutil.exe` and `shutdown.exe`
+  through `Sysnative` if it is ever hosted by a 32-bit PowerShell on 64-bit Windows (the
+  launcher already starts 64-bit PowerShell). The behaviour tests now run DISM CheckHealth
+  from 32-bit Windows PowerShell too.
+- Behaviour tests for the CBS.log reader, the permission check and the temporary image
+  clean-up.
+
+### Changed
+- The internet check no longer lets `Invoke-WebRequest` draw its progress bar in Windows
+  PowerShell 5.1.
+- README Sources: System Error Codes (1000-1299), MS-ERREF Win32 error codes and NTSTATUS
+  values. The "Configure a Windows Repair Source" entry now says what that page covers: it
+  names the Group Policy but not the `RepairContentServerSource` registry value.
+
+### Added (documentation, since 2.1.1)
 - README Sources: the 16 Microsoft Learn pages that `docs/windows11_25h2_26h2_audit.html`
   cites but the README did not list (Get-WindowsImage, Repair-WindowsImage,
   about_Language_Modes, about_Thread_Jobs, ForEach-Object, Set-StrictMode,
@@ -16,9 +69,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - `tools/check-shared-drift.mjs` from Powershell-sub-components 1.3.4, run by the
   updated `verify-toolkit.yml`: every shared file must match the shared repository.
 
-### Changed
+### Changed (documentation, since 2.1.1)
 - `.gitattributes` replaced with the shared copy (adds the language-bar comment).
-- **PDF guide rebuilt for 2.1.1.** It described 2.0.0 (no typed confirmations, no running
+- **PDF guide rebuilt** (now for 2.2.0). It described 2.0.0 (no typed confirmations, no running
   indicator) and used claims such as "hardened" and "zero removed APIs". It now has a
   source file, `docs/guide/guide.html`, built with `node tools/build-guide.mjs` (as in the
   Event Viewer repository), and its sources page is copied from the README.

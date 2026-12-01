@@ -145,6 +145,33 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
     nextStep2: 'Inspect %SystemRoot%\\Logs\\DISM\\dism.log for the blocked path.',
     severity: 'access',
   },
+  {
+    codes: ['32', '-2147024864'],
+    hex: '0x80070020',
+    symbol: 'ERROR_SHARING_VIOLATION',
+    cause: 'A file DISM needed was in use by another process (often antivirus or backup software).',
+    nextStep1: 'Pause third-party antivirus or backup software, or restart the PC.',
+    nextStep2: 'Run the repair again.',
+    severity: 'system',
+  },
+  {
+    codes: ['14', '-2147024882'],
+    hex: '0x8007000e',
+    symbol: 'ERROR_OUTOFMEMORY',
+    cause: 'Not enough memory was available to finish the operation.',
+    nextStep1: 'Close other programs, or restart the PC to free memory.',
+    nextStep2: 'Run the repair again.',
+    severity: 'system',
+  },
+  {
+    codes: ['-1073741510'],
+    hex: '0xc000013a',
+    symbol: 'STATUS_CONTROL_C_EXIT',
+    cause: 'DISM was stopped by Ctrl+C before it finished.',
+    nextStep1: 'Wait until dism.exe no longer shows in Task Manager.',
+    nextStep2: 'Run the repair again and let DISM finish.',
+    severity: 'system',
+  },
 ];
 
 export interface PromptTimeoutRule {
@@ -464,7 +491,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     '[FINALLY] Stop-ToolkitActivity (status line, window title and taskbar progress cleared)',
     '[FINALLY] Exit-ToolkitSessionGuards (QuickEdit and sleep settings restored, output replayed)',
     cfg.localMedia === 'split-swm'
-      ? '[FINALLY] Remove-TempWim (%SystemRoot%\\Temp\\dism_usb_source.wim deleted)'
+      ? '[FINALLY] Remove-TempWim (%SystemRoot%\\Temp\\dism_usb_source_<id>.wim deleted)'
       : '[FINALLY] Remove-TempWim (no temporary split WIM present)',
   ];
 
@@ -783,11 +810,11 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       status: 'pass',
       percent: 38,
       oscState: 'normal',
-      detail: 'Detected FAT32 install.swm -> verified >= 8 GB free -> exported to %SystemRoot%\\Temp\\dism_usb_source.wim.',
+      detail: 'Detected FAT32 install.swm -> verified >= 8 GB free -> exported to %SystemRoot%\\Temp\\dism_usb_source_<id>.wim.',
       logs: [
         '[SCAN] Found FAT32 split media: E:\\sources\\install.swm + install2.swm',
         '[GUARD] Verified >= 8 GB free space for temporary WIM staging',
-        '[EXEC] dism /Export-Image /SourceImageFile:E:\\sources\\install.swm /SWMFile:E:\\sources\\install*.swm -> C:\\Windows\\Temp\\dism_usb_source.wim',
+        '[EXEC] dism /Export-Image /SourceImageFile:E:\\sources\\install.swm /SWMFile:E:\\sources\\install*.swm -> C:\\Windows\\Temp\\dism_usb_source_<id>.wim',
         '[MODE] Local media mode active ($useLocalMedia = $true, /LimitAccess)',
       ],
     });

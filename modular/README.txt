@@ -1,6 +1,6 @@
 WINDOWS 10 AND 11 SYSTEM REPAIR TOOLKIT - MODULAR EDITION
 =========================================================
-Version 2.1.1. License: MIT (see LICENSE in the repository root).
+Version 2.2.0. License: MIT (see LICENSE in the repository root).
 
 The modular edition runs the same checks and repair steps as the single-file
 scripts in the repository root, split into small files. It works on every
@@ -56,6 +56,13 @@ Windows 10 and Windows 11 build that has Windows PowerShell 5.1 (Windows 10
    2  stopped by a check or a declined confirmation
    3  DISM failed (the notice explains the code)
    4  SFC could not repair every file
+   Ctrl+C stops the run; the window and the session log say which step was
+   interrupted, and the exit code is the one Windows gives on Ctrl+C.
+
+   Logs: dism_repair_<PC>_<date>_<time>.log and dism_repair_notice.log next to
+   the script, or in %SystemRoot%\Logs when standard users can change the
+   folder or the script. Every check, prompt, message and log file is listed
+   in the "Every check, prompt and message" and "Logs" sections of README.md.
 
 4. FILES
    windows11_repair.cmd             Launcher, module loader, drag and drop
@@ -82,11 +89,13 @@ Windows 10 and Windows 11 build that has Windows PowerShell 5.1 (Windows 10
      notice_dialog.cmd              Stop notice, notice log and exit code
      dism_errors.cmd                DISM exit code explanations, dism.log tail
      dism_compat.cmd                dism.exe /English wrappers
-     temp_wim.cmd                   Temporary split image cleanup
+     temp_wim.cmd                   Temporary split image cleanup (warns when
+                                    the file cannot be deleted)
      reboot_bitlocker.cmd           BitLocker PIN check and confirmed restart
 
    steps\
      01_check_admin_dir.cmd         Check 1: administrator and launch folder
+                                    (location and permissions)
      02_os_info.cmd                 Edition, build and free memory
      03_check_runtime_locks.cmd     Checks 2-3: Windows PE, Safe Mode, locks
      04_check_disk_reboot.cmd       Checks 4-5: dirty bit, pending restart
@@ -96,7 +105,8 @@ Windows 10 and Windows 11 build that has Windows PowerShell 5.1 (Windows 10
      08_check_power_disk.cmd        Checks 10-11: battery, free disk space
      09_dism_health_scan.cmd        Steps 4-5: CheckHealth, ScanHealth, REPAIR
      10_dism_restore.cmd            Step 6: RestoreHealth
-     11_sfc_finalize.cmd            Step 7: SFC, summary, restart offer
+     11_sfc_finalize.cmd            Step 7: SFC (result also read from the
+                                    CBS.log [SR] lines), summary, restart offer
 
    The lib and steps files hold only function definitions. Running one on its
    own prints a short note and exits with code 1.

@@ -60,8 +60,9 @@
 </table>
 <p>If you are not sure, keep <code>windows11_repair.cmd</code> and <code>windows_repair_compat.cmd</code> in the same folder and run
 <code>windows11_repair.cmd</code>. Put the scripts in a folder only administrators can change, such as <code>C:\ProgramData\Scripts</code>
-or a USB stick. From a user-writable folder (Downloads, Desktop, <code>%TEMP%</code>) the script asks before it continues and writes its
-logs to <code>%SystemRoot%\Logs</code>.</p>
+or a USB stick. From a user-writable folder (Downloads, Desktop, <code>%TEMP%</code>, or a folder such as <code>C:\Scripts</code> whose
+permissions let standard users change the script) the script asks before it continues and writes its logs to
+<code>%SystemRoot%\Logs</code>.</p>
 
 <h2>2. What a run does</h2>
 <div class="flow">
@@ -112,8 +113,9 @@ accepted, so <code>TOOLKIT_CONFIRM=REPAIR</code> never allows a restart or a rep
   again in the normal window so it can be scrolled and copied.</li>
   <li>Free memory: a warning below 1024 MB free and a note below 2048 MB. It never stops the run.</li>
   <li>Logs: <code>dism_repair_&lt;PC&gt;_&lt;yyyyMMdd_HHmmss&gt;.log</code> and <code>dism_repair_notice.log</code>, next to the script or in
-  <code>%SystemRoot%\Logs</code>. When DISM fails the last 20 lines of <code>dism.log</code> are copied in; after SFC the last 15
-  <code>[SR]</code> lines of <code>CBS.log</code>.</li>
+  <code>%SystemRoot%\Logs</code>. When DISM fails the last 20 lines of <code>dism.log</code> are copied in; after SFC the <code>[SR]</code> lines
+  this scan wrote to <code>CBS.log</code> are counted and the last 15 copied in. On a non-English Windows the SFC result is read from
+  those lines.</li>
 </ul>
 
 <h2>5. Switches and exit codes</h2>
@@ -137,6 +139,9 @@ accepted, so <code>TOOLKIT_CONFIRM=REPAIR</code> never allows a restart or a rep
 </table>
 </div>
 <p>The UAC prompt defaults to <b>No</b> after 60 seconds, because the toolkit changes the system.</p>
+<p>Ctrl+C stops the run at once. The window and the session log say which step was interrupted and print the summary; the exit code is
+then the one Windows gives a process stopped by Ctrl+C. Wait until <code>dism.exe</code> and <code>sfc.exe</code> are gone from Task
+Manager before you run the script again.</p>
 
 <h2>6. Supported Windows versions</h2>
 <table>
@@ -152,14 +157,14 @@ accepted without the mismatch confirmation when both builds share one servicing 
 <h2 class="pagebreak">Sources</h2>
 <ul class="sources">
   <li>Repair a Windows Image. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/repair-a-windows-image. Microsoft Learn: DISM CheckHealth, ScanHealth and RestoreHealth with <code>/Source</code> and <code>/LimitAccess</code>.</li>
-  <li>Configure a Windows Repair Source. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/configure-a-windows-repair-source. Microsoft Learn: WSUS check and the <code>RepairContentServerSource</code> policy advice for 0x800F081F and 0x800F0954.</li>
+  <li>Configure a Windows Repair Source. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/configure-a-windows-repair-source. Microsoft Learn: Windows Update as the default repair source and the Group Policy "Specify settings for optional component installation and component repair" named in the WSUS advice. The page does not name the registry value (<code>RepairContentServerSource</code>) the script reads.</li>
   <li>DISM Image Management Command-Line Options. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/dism-image-management-command-line-options-s14. Microsoft Learn: <code>/Get-WimInfo</code> index listing and the <code>/Export-Image /SWMFile</code> split image export.</li>
   <li>Clean Up the WinSxS Folder. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder. Microsoft Learn: <code>AnalyzeComponentStore</code> and <code>StartComponentCleanup</code> behind the cleanup step (typed <code>REPAIR</code>).</li>
   <li>Use the System File Checker tool to repair missing or corrupted system files. https://support.microsoft.com/en-us/windows/experience/backup-recovery/use-the-system-file-checker-tool-to-repair-missing-or-corrupted-system-files. Microsoft Support: running DISM before <code>sfc /scannow</code> and reading the SFC result messages.</li>
-  <li>Analyze the log file entries that SFC.exe generates in Windows. https://learn.microsoft.com/en-us/troubleshoot/windows-client/installing-updates-features-roles/analyze-sfc-program-log-file-entries. Microsoft Learn: copying the <code>[SR]</code> lines from CBS.log into the session log.</li>
+  <li>Analyze the log file entries that SFC.exe generates in Windows. https://learn.microsoft.com/en-us/troubleshoot/windows-client/installing-updates-features-roles/analyze-sfc-program-log-file-entries. Microsoft Learn: the <code>[SR]</code> line format and the <code>Verify complete</code>, <code>Repairing corrupted file</code> and <code>Cannot repair member file</code> entries used to read the SFC result on any display language.</li>
   <li>Windows 10 release information. https://learn.microsoft.com/en-us/windows/release-health/release-information. Microsoft Learn: Windows 10 versions, builds and the shared enablement package branches.</li>
   <li>Windows 11 release information. https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information. Microsoft Learn: Windows 11 versions and builds, including the 26200 boundary for 25H2.</li>
-  <li>File System Redirector. https://learn.microsoft.com/en-us/windows/win32/winprog64/file-system-redirector. Microsoft Learn: <code>Sysnative</code> use when the launcher starts from 32-bit cmd.exe.</li>
+  <li>File System Redirector. https://learn.microsoft.com/en-us/windows/win32/winprog64/file-system-redirector. Microsoft Learn: <code>Sysnative</code> use when the launcher starts from 32-bit cmd.exe, and when the repair code reaches 64-bit <code>dism.exe</code> and <code>sfc.exe</code> from a 32-bit PowerShell.</li>
   <li>WOW64 Implementation Details. https://learn.microsoft.com/en-us/windows/win32/winprog64/wow64-implementation-details. Microsoft Learn: <code>PROCESSOR_ARCHITEW6432</code> and <code>ProgramW6432</code> for finding 64-bit PowerShell 7.</li>
   <li>Using command line arguments for Windows Terminal. https://learn.microsoft.com/en-us/windows/terminal/command-line-arguments. Microsoft Learn: the <code>wt.exe new-tab</code> handoff in the shared launcher.</li>
   <li>Tutorial: Set the progress bar in the Windows Terminal. https://learn.microsoft.com/en-us/windows/terminal/tutorials/progress-bar-sequences. Microsoft Learn: taskbar and tab progress (OSC 9;4) shown during the run.</li>
@@ -177,6 +182,25 @@ accepted without the mismatch confirmation when both builds share one servicing 
   <li>Get-BitLockerVolume. https://learn.microsoft.com/en-us/powershell/module/bitlocker/get-bitlockervolume. Microsoft Learn: BitLocker PIN and startup key check before a restart.</li>
   <li>shutdown. https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/shutdown. Microsoft Learn: <code>shutdown /r /t 120 /d p:2:2</code> and cancelling with <code>shutdown /a</code>.</li>
   <li>Deprecated features for Windows client. https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features. Microsoft Learn: why the scripts avoid WMIC, VBScript and <code>Get-WmiObject</code>.</li>
+  <li>Get-WindowsImage. https://learn.microsoft.com/en-us/powershell/module/dism/get-windowsimage. Microsoft Learn: image index listing, cited in the compatibility report as the PowerShell counterpart of <code>/Get-WimInfo</code>.</li>
+  <li>Repair-WindowsImage. https://learn.microsoft.com/en-us/powershell/module/dism/repair-windowsimage. Microsoft Learn: the PowerShell counterpart of DISM RestoreHealth, cited in the compatibility report.</li>
+  <li>about_Language_Modes. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_language_modes. Microsoft Learn: ConstrainedLanguage mode and <code>Add-Type</code>, checked in the compatibility report.</li>
+  <li>about_Thread_Jobs. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_thread_jobs. Microsoft Learn: <code>Start-ThreadJob</code> is not built into Windows PowerShell 5.1, so the scripts do not use it.</li>
+  <li>ForEach-Object. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/foreach-object. Microsoft Learn: <code>-Parallel</code> needs PowerShell 7, so the scripts do not use it.</li>
+  <li>Set-StrictMode. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/set-strictmode. Microsoft Learn: <code>-Version 2.0</code> rules every payload follows.</li>
+  <li>Get-WmiObject. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/get-wmiobject. Microsoft Learn: Windows PowerShell 5.1 only; the scripts use <code>Get-CimInstance</code> instead.</li>
+  <li>Split-Path. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/split-path. Microsoft Learn: <code>-LiteralPath</code> and <code>-Parent</code> parameter sets in Windows PowerShell 5.1.</li>
+  <li>Start-Process. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/start-process. Microsoft Learn: <code>-ArgumentList</code> behaviour in Windows PowerShell 5.1, checked in the compatibility report and used by the launcher for the elevation hand-off.</li>
+  <li>NCSI frequently asked questions. https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-frequently-asked-questions. Microsoft Learn: the NCSI probe addresses used by the internet check.</li>
+  <li>WSL interop. https://learn.microsoft.com/en-us/windows/dev-environment/wsl-interop. Microsoft Learn: starting the <code>.cmd</code> from WSL or Git Bash, covered in the compatibility report.</li>
+  <li>What's new in Windows 11 IoT Enterprise, version 26H2. https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/whats-new/windows-11-iot-enterprise-26h2. Microsoft Learn: WMIC and inline MSHTA removals listed in the compatibility report.</li>
+  <li>Resolved issues in Windows 11, version 25H2. https://learn.microsoft.com/en-us/windows/release-health/resolved-issues-windows-11-25h2. Microsoft Learn: Administrator protection notes in the compatibility report.</li>
+  <li>Features and functionality removed in Windows client. https://learn.microsoft.com/en-us/windows/whats-new/removed-features. Microsoft Learn: WMIC and PowerShell 2.0 removal dates.</li>
+  <li>What's new in Windows 11, version 25H2 for IT pros. https://learn.microsoft.com/en-us/windows/whats-new/whats-new-windows-11-version-25h2. Microsoft Learn: 25H2 changes checked in the compatibility report.</li>
+  <li>System Error Codes (1000-1299). https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1000-1299-. Microsoft Learn: <code>ERROR_SHUTDOWN_IS_SCHEDULED</code> (1190), reported when a restart is already scheduled.</li>
+  <li>[MS-ERREF]: Win32 Error Codes. https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-erref/18d8fbe8-a967-4f1c-ae50-99ca8e491d2d. Microsoft Learn: <code>ERROR_SHARING_VIOLATION</code> (0x20) and <code>ERROR_OUTOFMEMORY</code> (0xE) in the DISM error notice.</li>
+  <li>[MS-ERREF]: NTSTATUS Values. https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-erref/596a1078-e883-4972-9bbc-49e60bebca55. Microsoft Learn: <code>STATUS_CONTROL_C_EXIT</code> (0xC000013A) when DISM is stopped with Ctrl+C.</li>
+  <li>What's new in Windows 11, version 26H2 for IT pros. https://learn.microsoft.com/en-us/windows/whats-new/whats-new-windows-11-version-26h2. Microsoft Learn: 26H2 changes checked in the compatibility report.</li>
 </ul>
 <div class="foot">Windows 10 and Windows 11 System Repair Toolkit {{VERSION}}. MIT license. https://github.com/LukeNolet/Windows-11-System-Repair-Toolkit</div>
 </body>
