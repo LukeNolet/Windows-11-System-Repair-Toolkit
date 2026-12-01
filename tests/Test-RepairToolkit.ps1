@@ -1,0 +1,180 @@
+<#
+.SYNOPSIS
+    Read-only behaviour tests for the three editions of the System Repair Toolkit.
+.DESCRIPTION
+    For each edition (windows11_repair.cmd, windows_repair_compat.cmd, modular\) this
+    script starts a fresh PowerShell process with the same engine, loads the edition's
+    functions and session state WITHOUT running the repair, and checks:
+      - every repair function is defined
+      - typed confirmation never passes in a non-interactive run unless TOOLKIT_CONFIRM
+        holds exactly that word, and timed prompts return their default
+      - Invoke-NativeTool returns the exit code and the output lines of a native program
+      - installed Windows edition, build and free memory are read (registry, CIM)
+      - service start type, BitLocker check and run summary work
+      - DISM CheckHealth (read-only) runs and its result is parsed, when elevated
+      - Show-RepairNotice ends the process with the exit code it was given
+    Nothing on the PC is changed: no repair, no cleanup, no restart.
+    Run on Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7.
+    Exit code 0 = all passed, 1 = at least one failure.
+#>
+param(
+    [ValidateSet('', 'windows11_repair.cmd', 'windows_repair_compat.cmd', 'modular')]
+    [string]$Edition = ''
+)
+Set-StrictMode -Version 2.0
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+
+if ($Edition -eq '') {
+    $psExe = [Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    $bits = if ([Environment]::Is64BitProcess) { '64-bit' } else { '32-bit' }
+    Write-Host "Engine: PowerShell $($PSVersionTable.PSVersion) $bits ($psExe)"
+    $failed = 0
+    foreach ($ed in @('windows11_repair.cmd', 'windows_repair_compat.cmd', 'modular')) {
+        Write-Host ''
+        Write-Host "=== $ed ===" -ForegroundColor Cyan
+        & $psExe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Edition $ed
+        $rc = $LASTEXITCODE
+        if ($rc -eq 2) {
+            Write-Host "[PASS] $ed`: Show-RepairNotice ended the process with exit code 2" -ForegroundColor Green
+        } else {
+            Write-Host "[FAIL] $ed`: expected exit code 2 from the final Show-RepairNotice test, got $rc" -ForegroundColor Red
+            $failed++
+        }
+    }
+    Write-Host ''
+    if ($failed -gt 0) { Write-Host "$failed edition(s) failed." -ForegroundColor Red; exit 1 }
+    Write-Host 'All editions passed.' -ForegroundColor Green
+    exit 0
+}
+
+# ---------------------------------------------------------------------------
+# Child process: load one edition without running it
+# ---------------------------------------------------------------------------
+$work = Join-Path ([IO.Path]::GetTempPath()) ('repair_toolkit_test_' + [Guid]::NewGuid().ToString('N'))
+[void](New-Item -ItemType Directory -Path $work)
+
+$cmdFile = if ($Edition -eq 'modular') { Join-Path $repoRoot 'modular\windows11_repair.cmd' } else { Join-Path $repoRoot $Edition }
+$env:SCRIPT_PATH = $cmdFile
+# Modules load from the real folder; logs and notices go to the temp folder afterwards.
+$env:SCRIPT_DIR = [IO.Path]::GetDirectoryName($cmdFile) + '\'
+$env:TOOL_NAME = "Test $Edition"
+$env:TOOL_VERSION = '0.0.0'
+$env:TOOL_TITLE = "Test $Edition"
+$env:TOOLKIT_PS_ENGINE = 'test'
+$env:TOOLKIT_NONINTERACTIVE = '1'
+$env:TOOLKIT_NO_LOG = '0'
+$env:TOOLKIT_CONFIRM = $null
+$env:WRAP_TARGET = $null
+
+$lines = [IO.File]::ReadAllLines($cmdFile, [Text.Encoding]::ASCII)
+$idx = [Array]::IndexOf($lines, '#===PS1_START===')
+if ($idx -lt 0) { Write-Host "[FAIL] payload marker missing in $cmdFile"; exit 1 }
+$payload = ($lines[($idx + 1)..($lines.Length - 1)] -join "`r`n")
+$cut = $payload.IndexOf('# Wrapper mode')
+if ($cut -lt 0) { Write-Host '[FAIL] "# Wrapper mode" marker missing'; exit 1 }
+# Keep everything before the wrapper section: components, functions, session state.
+$setup = $payload.Substring(0, $payload.LastIndexOf("`n", $cut))
+. ([ScriptBlock]::Create($setup))
+$ScriptDir = $work
+
+$script:Failures = 0
+function Assert-That {
+    param([bool]$Condition, [string]$Name)
+    if ($Condition) {
+        Microsoft.PowerShell.Utility\Write-Host "[PASS] $Name" -ForegroundColor Green
+    } else {
+        Microsoft.PowerShell.Utility\Write-Host "[FAIL] $Name" -ForegroundColor Red
+        $script:Failures++
+    }
+}
+
+try {
+    # 1. Functions
+    $expected = @(
+        'Write-Log', 'Write-LogOnly', 'Test-IsReparsePoint', 'Initialize-SessionLog',
+        'Start-RepairStage', 'Complete-RepairStage', 'Write-RepairSummary', 'Invoke-NativeTool',
+        'Clear-ConsoleKeyBuffer', 'Read-TimedYesNo', 'Read-TimedIndex', 'Wait-SkippableSeconds', 'Confirm-RiskyStep',
+        'Show-RepairNotice', 'Invoke-DismFailure', 'Invoke-DismImageOp', 'Get-WindowsImageCompat', 'Remove-TempWim',
+        'Request-Restart', 'Invoke-WrapTarget',
+        'Test-AdminAndLaunchDir', 'Get-InstalledOsInfo', 'Test-RuntimeAndLocks', 'Test-DiskAndReboot',
+        'Find-LocalMediaCandidate', 'Resolve-RepairSource', 'Get-ServiceStartTypeCompat', 'Test-ServicingServices',
+        'Test-WsusAndInternet', 'Test-PowerAndDisk', 'Invoke-HealthScan', 'Invoke-RestoreHealth', 'Invoke-SfcScan',
+        'Complete-RepairRun',
+        'Read-ToolkitTypedConfirmation', 'Start-ToolkitActivity', 'Invoke-ToolkitProcessWithActivity',
+        'Enter-ToolkitSessionGuards', 'Exit-ToolkitSessionGuards', 'Test-ToolkitFreeMemory', 'Wait-ToolkitExitKey',
+        'Get-ToolkitSafeProperty', 'Test-ToolkitAdministrator', 'Get-ToolkitOsInfo', 'Get-ToolkitPendingReboot',
+        'Get-ToolkitPowerSource', 'Get-ToolkitBitLockerState'
+    )
+    $missing = @($expected | Where-Object { -not (Get-Command -Name $_ -CommandType Function -ErrorAction SilentlyContinue) })
+    Assert-That ($missing.Count -eq 0) "all $($expected.Count) functions defined$(if ($missing.Count) { ' (missing: ' + ($missing -join ', ') + ')' })"
+
+    # 2. Typed confirmation and timed prompts in a non-interactive run
+    $env:TOOLKIT_CONFIRM = $null
+    Assert-That (-not (Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Test repair')) 'REPAIR is refused without TOOLKIT_CONFIRM'
+    $env:TOOLKIT_CONFIRM = 'RESTART'
+    Assert-That (-not (Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Test repair')) 'REPAIR is refused when TOOLKIT_CONFIRM holds another word'
+    $env:TOOLKIT_CONFIRM = 'REPAIR'
+    Assert-That (Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Test repair') 'REPAIR passes when TOOLKIT_CONFIRM=REPAIR'
+    $env:TOOLKIT_CONFIRM = $null
+    Assert-That (-not (Request-Restart -Reason 'Test')) 'Request-Restart schedules nothing without RESTART'
+    Assert-That ((Read-TimedYesNo -Prompt 'Test' -Label 'Test' -Default 'N') -eq 'N') 'Read-TimedYesNo returns its default'
+    Assert-That ((Read-TimedIndex -Prompt 'Test' -Label 'Test' -ValidIndices @(1, 2) -DefaultIndex 2) -eq 2) 'Read-TimedIndex returns its default'
+
+    # 3. Session log and native tool runner
+    Initialize-SessionLog
+    Assert-That ([bool]$script:SessionLog -and (Test-Path -LiteralPath $script:SessionLog)) 'session log created'
+    $run = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\cmd.exe" -Arguments '/d /c echo toolkit-test-line& exit /b 7' -Activity 'cmd test'
+    Assert-That ($run.ExitCode -eq 7) "Invoke-NativeTool returns the exit code (got $($run.ExitCode))"
+    Assert-That ((@($run.Lines) -join "`n") -match 'toolkit-test-line') 'Invoke-NativeTool returns the output lines'
+    Assert-That ((Get-Content -LiteralPath $script:SessionLog -Raw) -match 'toolkit-test-line') 'native output is copied to the session log'
+
+    # 4. Installed Windows and memory (read-only)
+    Get-InstalledOsInfo
+    Assert-That ($script:OsBuildInt -ge 10240) "build read from the registry ($($script:OsBuildInt))"
+    Assert-That ($script:OsFamily -match '^Windows (10|11)$') "OS family ($($script:OsFamily))"
+    $mem = Test-ToolkitFreeMemory -MinimumMB 1024 -RecommendedMB 2048 -Purpose 'test' -Quiet
+    Assert-That ($mem.TotalMB -gt 0) "free memory read ($($mem.FreeMB) MB of $($mem.TotalMB) MB)"
+
+    # 5. Services, BitLocker, summary
+    $svc = Get-Service -Name 'TrustedInstaller' -ErrorAction SilentlyContinue
+    $st = Get-ServiceStartTypeCompat -ServiceObj $svc -ServiceName 'TrustedInstaller'
+    Assert-That ($st -ne 'Missing') "TrustedInstaller start type ($st)"
+    $bl = Get-ToolkitBitLockerState -MountPoint $env:SystemDrive
+    Assert-That ($null -ne $bl -and $null -ne $bl.PSObject.Properties['HasPreBootPin']) "BitLocker state returns a result (protection $($bl.Protection))"
+    $pending = Get-ToolkitPendingReboot
+    Assert-That ($null -ne $pending.PSObject.Properties['RebootPending']) "pending restart check returns a result (pending: $($pending.RebootPending))"
+    $power = Get-ToolkitPowerSource
+    Assert-That ($power.State -in @('OnAc', 'OnBattery', 'NoBattery', 'Unknown')) "power source ($($power.State))"
+    Start-RepairStage -Index 1 -Name 'Test stage'
+    Complete-RepairStage -Result 'Passed'
+    Write-RepairSummary
+    Assert-That ($script:SummaryWritten -and $script:StepResults.Count -eq 1) 'run summary written'
+
+    # 6. DISM CheckHealth (read-only), only when elevated
+    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        # The launcher always starts 64-bit PowerShell; 32-bit dism.exe cannot service a 64-bit online image.
+        Microsoft.PowerShell.Utility\Write-Host '[SKIP] DISM CheckHealth in a 32-bit process (the launcher always uses 64-bit PowerShell)' -ForegroundColor Yellow
+    } elseif ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        $ch = Invoke-DismImageOp -Operation 'CheckHealth'
+        Assert-That ($ch.ExitCode -eq 0) "DISM CheckHealth exit code ($($ch.ExitCode))"
+        Assert-That ($ch.ImageHealthState -in @('Healthy', 'Repairable', 'NonRepairable')) "DISM CheckHealth result parsed ($($ch.ImageHealthState))"
+    } else {
+        Microsoft.PowerShell.Utility\Write-Host '[SKIP] DISM CheckHealth needs an elevated session' -ForegroundColor Yellow
+    }
+} catch {
+    Assert-That $false "unexpected error: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+}
+
+if ($script:Failures -gt 0) {
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+    exit 1
+}
+# 7. Show-RepairNotice must end the whole process with its exit code (parent expects 2)
+try {
+    Show-RepairNotice -ExitCode 2 -Lines @('[TEST] Expected stop notice.')
+} finally {
+    Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+exit 1
