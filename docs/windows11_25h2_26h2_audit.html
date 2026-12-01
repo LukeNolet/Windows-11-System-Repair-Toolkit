@@ -234,27 +234,27 @@
 </head>
 <body>
 <main>
-  <h1>The Windows 11 Repair Suite Passes 25H2 and 26H2 Compliance With Zero Removed APIs</h1>
+  <h1>The Windows 10 &amp; 11 Repair Suite Passes 1507–26H2 Compliance With Zero Removed APIs</h1>
   <p class="deck">
-    Audited as of November 2026 against official Microsoft Learn documentation for Windows 11 Pro versions 25H2 and 26H2, Windows PowerShell 5.1, Windows Batch (<code>cmd.exe</code>), and WSL/Git Bash interoperability. Every critical OS removal is avoided cleanly, leaving two minor operational watch-items that are already mitigated in code.
+    Audited as of November 2026 (v2.0.0) against official Microsoft Learn documentation for all Windows 10 releases (1507–22H2 + LTSC), Windows 11 releases (21H2–26H2), Windows PowerShell 5.0/5.1 &amp; PowerShell 7.x, Windows Batch (<code>cmd.exe</code>), and WSL/Git Bash interoperability. Packaged as split standalone scripts (<code>windows11_repair.cmd</code> for Win 11 25H2+ with automatic handoff to <code>windows_repair_compat.cmd</code> for 24H2 &amp; older / Win 10) plus the universal 23-file <code>modular/</code> suite.
   </p>
 
   <div class="kpi-strip">
     <div>
       <div class="kpi-val pass">0</div>
-      <div class="kpi-label">Removed or blocked Windows 11 25H2/26H2 APIs called (zero <code>wmic</code>, PS 2.0, VBScript, or inline <code>mshta</code>)</div>
+      <div class="kpi-label">Removed or blocked Windows APIs called (zero <code>wmic</code>, PS 2.0, VBScript, or inline <code>mshta</code>)</div>
     </div>
     <div>
-      <div class="kpi-val">22</div>
-      <div class="kpi-label">Modular <code>.cmd</code> files verified pure ASCII CRLF under <code>Set-StrictMode -Version 2.0</code></div>
+      <div class="kpi-val">2 + 23</div>
+      <div class="kpi-label">Split standalone scripts (25H2+ &amp; Compat) + 23 modular <code>.cmd</code> files verified pure ASCII CRLF under <code>Set-StrictMode -Version 2.0</code></div>
     </div>
     <div>
       <div class="kpi-val warn">2</div>
-      <div class="kpi-label">Mitigated watch-items: SAFER <code>runas /trustlevel</code> deprecation and 25H2/26H2 checkpoint ISO matching</div>
+      <div class="kpi-label">Mitigated watch-items: SAFER <code>runas /trustlevel</code> deprecation and 24H2–26H2 checkpoint ISO matching</div>
     </div>
     <div>
-      <div class="kpi-val">24H2–26H2</div>
-      <div class="kpi-label">Shared servicing branch covered via enablement packages and unified CBS/DISM architecture</div>
+      <div class="kpi-val">Win 10–11</div>
+      <div class="kpi-label">All builds <code>10240</code> (1507) through <code>26300+</code> (26H2) covered via split standalone routing &amp; universal modular fallbacks</div>
     </div>
   </div>
 
@@ -367,9 +367,9 @@
   </section>
 
   <section class="sec">
-    <h2>PowerShell 5.1 stays supported, with one SAFER deprecation watch-item already mitigated</h2>
+    <h2>PowerShell 5.1 &amp; 7.x stay supported, with PS 5.1 traps and SAFER deprecation mitigated</h2>
     <p>
-      Microsoft explicitly confirms in <a href="https://learn.microsoft.com/en-us/windows/whats-new/removed-features" target="_blank" rel="noopener noreferrer">Removed Features</a> that Windows PowerShell 5.1 and PowerShell 7.x remain available and supported on Windows 11. Because Windows 11 Pro does not ship PowerShell 7 preinstalled, targeting built-in <code>powershell.exe</code> (5.1) with zero external modules guarantees out-of-the-box offline USB execution.
+      Microsoft explicitly confirms in <a href="https://learn.microsoft.com/en-us/windows/whats-new/removed-features" target="_blank" rel="noopener noreferrer">Removed Features</a> that Windows PowerShell 5.1 and PowerShell 7.x remain available and supported on Windows 11. In v2.0.0, the bootstrap automatically detects native 64-bit PowerShell 7 (<code>pwsh.exe</code> via <code>ProgramW6432</code>) and falls back cleanly to built-in <code>powershell.exe</code> (5.0/5.1, or forced via <code>/ForcePS5</code>) while avoiding PS 5.1 parameter-set pitfalls (<code>[IO.Path]::GetDirectoryName</code> instead of <code>Split-Path -LiteralPath ... -Parent</code>, conditional <code>-ArgumentList</code>) and testing <code>Import-Module Dism</code> via <code>Test-DismModuleReady</code> before invoking DISM cmdlets.
     </p>
 
     <table>
@@ -431,7 +431,7 @@
   <section class="sec">
     <h2>Batch bootstrap is timeless, while WSL and Git Bash require explicit interop rules</h2>
     <p>
-      Windows native <code>.cmd</code> files execute in <code>cmd.exe</code> (Batch), not GNU Bash. Our 16-line <code>cmd.exe</code> bootstrap intentionally avoids fragile legacy Batch patterns—zero <code>choice</code>/<code>timeout</code> errorlevel traps, zero <code>wmic</code>, zero locale-dependent <code>findstr</code> parsing—and hands off immediately to in-memory PowerShell 5.1 via <code>[IO.File]::ReadAllText</code>.
+      Windows native <code>.cmd</code> files execute in <code>cmd.exe</code> (Batch), not GNU Bash. Our hardened <code>cmd.exe</code> bootstrap handles 32-bit WOW64 redirection via <code>PROCESSOR_ARCHITEW6432</code> -&gt; <code>%SystemRoot%\Sysnative</code>, resolves native 64-bit <code>pwsh.exe</code> via <code>ProgramW6432</code>, parses five CLI flags (<code>/ForcePS5</code>, <code>/NonInteractive</code>, <code>/NoWT</code>, <code>/NoLog</code>, <code>/AllowScroll</code>) before drag-and-drop script wrapping, avoids legacy <code>choice</code>/<code>timeout</code>/<code>wmic</code>/<code>findstr</code> traps, and hands off immediately to in-memory PowerShell via <code>[IO.File]::ReadAllText</code>.
     </p>
     <p>
       If you invoke the script from <strong>WSL Bash</strong> or <strong>Git Bash</strong> on Windows 11 25H2/26H2, Microsoft's <a href="https://learn.microsoft.com/en-us/windows/dev-environment/wsl-interop" target="_blank" rel="noopener noreferrer">WSL interop documentation</a> and <a href="https://learn.microsoft.com/en-us/windows/terminal/command-line-arguments" target="_blank" rel="noopener noreferrer">Windows Terminal CLI guide</a> impose three specific rules that affect how you launch it:
@@ -449,8 +449,8 @@
       <tbody>
         <tr>
           <td>Windows <code>cmd.exe</code> / Explorer</td>
-          <td>Double-click <code>windows11_repair.cmd</code> or run directly in <code>cmd.exe</code> / Windows Terminal.</td>
-          <td>Locks CWD and <code>PATH</code> to <code>%SystemRoot%\System32</code>, disables QuickEdit via <a href="https://learn.microsoft.com/en-us/windows/console/setconsolemode" target="_blank" rel="noopener noreferrer">SetConsoleMode</a>, and prompts to switch to <code>wt.exe</code> if running in <code>conhost.exe</code>.</td>
+          <td>Double-click <code>windows11_repair.cmd</code> (25H2+) or <code>windows_repair_compat.cmd</code> (24H2 &amp; older / Win 10).</td>
+          <td>Locks CWD and <code>PATH</code> to native <code>System32</code> (<code>Sysnative</code> under WOW64), disables QuickEdit via <a href="https://learn.microsoft.com/en-us/windows/console/setconsolemode" target="_blank" rel="noopener noreferrer">SetConsoleMode</a>, and auto-launches in <code>wt.exe</code> via <code>cmd.exe /c call</code> preserving flags (opt-out via <code>/NoWT</code> or <code>/NonInteractive</code>).</td>
           <td><span class="status-pass">PASS</span></td>
         </tr>
         <tr>
@@ -488,6 +488,67 @@
   </section>
 
   <section class="sec">
+    <h2>Split Standalone Routing &amp; Windows 10/11 Compatibility Layers (v2.0.0)</h2>
+    <p>
+      In v2.0.0, standalone deployment is split cleanly between <code>windows11_repair.cmd</code> (Windows 11 25H2 and newer, <code>Build &gt;= 26200</code>, with automatic handoff to sibling <code>windows_repair_compat.cmd</code>) and <code>windows_repair_compat.cmd</code> (Windows 11 24H2 and older + all Windows 10 builds <code>10240–26100</code>), while the 23-file <code>modular/</code> suite remains universal across every build:
+    </p>
+    <table>
+      <thead>
+        <tr>
+          <th>Compatibility Layer</th>
+          <th>OS / Runtime Gap Addressed</th>
+          <th>Implementation</th>
+          <th>Audit</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Standalone Routing &amp; WOW64</td>
+          <td>Pre-25H2 / Windows 10 builds need legacy fallbacks; 32-bit RMM launchers redirect <code>System32</code> and <code>ProgramFiles</code> under WOW64.</td>
+          <td><code>Invoke-Pre25H2CompatHandoff</code> routes <code>Build &lt; 26200</code> to <code>windows_repair_compat.cmd</code> preserving flags; bootstrap uses <code>PROCESSOR_ARCHITEW6432</code> -&gt; <code>Sysnative</code> and <code>ProgramW6432</code>.</td>
+          <td><span class="status-pass">PASS</span></td>
+        </tr>
+        <tr>
+          <td>OS Version &amp; Family</td>
+          <td><code>DisplayVersion</code> was introduced in Windows 10 20H2; earlier builds (1507–2004 / LTSC 2015–2019) populate <code>ReleaseId</code> only.</td>
+          <td><code>DisplayVersion -&gt; ReleaseId -&gt; N/A</code>, <code>CurrentBuild -&gt; CurrentBuildNumber</code>, <code>UBR -&gt; N/A</code>, and build-based <code>OsFamily</code> (<code>10240–21999</code> = Win 10; <code>&gt;= 22000</code> = Win 11).</td>
+          <td><span class="status-pass">PASS</span></td>
+        </tr>
+        <tr>
+          <td>Service <code>StartType</code> (.NET 4.6)</td>
+          <td><a href="https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontroller.starttype" target="_blank" rel="noopener noreferrer">ServiceController.StartType</a> was added in .NET Framework 4.6.1; stock Win 10 1507 (.NET 4.6.0) lacks it.</td>
+          <td><code>Get-ServiceStartTypeCompat</code> (in <code>windows_repair_compat.cmd</code> &amp; <code>modular/</code>) falls back to <code>HKLM:\SYSTEM\CurrentControlSet\Services\&lt;name&gt;\Start</code> and <code>Win32_Service</code> CIM.</td>
+          <td><span class="status-pass">PASS</span></td>
+        </tr>
+        <tr>
+          <td>Enablement Branches &amp; Editions</td>
+          <td>Win 10 2004–22H2 share builds <code>19041–19045</code> and Win 11 22H2–23H2 share <code>22621–22631</code>; LTSC/Workstations/SingleLanguage SKUs need explicit matching.</td>
+          <td>Check 6 accepts shared enablement branches with an informational CU note, warns across Win 10 vs Win 11 and <code>&gt;= 26100</code> checkpoint CUs, uses <code>[IO.Path]::GetDirectoryName</code>, and maps 15+ <code>EditionID</code> values.</td>
+          <td><span class="status-pass">PASS</span></td>
+        </tr>
+        <tr>
+          <td>Dual NCSI Probe</td>
+          <td>Win 10 1607+ uses <code>msftconnecttest.com/connecttest.txt</code>; Win 10 1507/1511 and legacy allowlists use <code>msftncsi.com/ncsi.txt</code> (<a href="https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview" target="_blank" rel="noopener noreferrer">NCSI Overview</a>).</td>
+          <td>Check 9 probes <code>msftconnecttest.com</code> first and falls back automatically to <code>msftncsi.com</code> in <code>windows_repair_compat.cmd</code> &amp; <code>modular/</code> with <code>-UseBasicParsing -TimeoutSec 5</code>.</td>
+          <td><span class="status-pass">PASS</span></td>
+        </tr>
+        <tr>
+          <td>DISM Module Fallback</td>
+          <td>Corrupted <code>PSModulePath</code>, damaged WinSxS, or PowerShell 7 compatibility limits can break <code>Repair-WindowsImage</code> / <code>Get-WindowsImage</code> import.</td>
+          <td><code>Test-DismModuleReady</code> verifies <code>Import-Module Dism</code> safely before calling DISM cmdlets; <code>Invoke-DismImageOp</code> &amp; <code>Get-WindowsImageCompat</code> fall back transparently to native <code>System32\dism.exe</code>.</td>
+          <td><span class="status-pass">PASS</span></td>
+        </tr>
+        <tr>
+          <td>BitLocker / Home Device Encryption</td>
+          <td><code>Get-BitLockerVolume</code> is absent on Windows 10/11 Home editions and may be unavailable under PowerShell 7.</td>
+          <td><code>Test-BitLockerPreBootPin</code> isolates <code>Get-BitLockerVolume</code> and falls back cleanly to <a href="https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume" target="_blank" rel="noopener noreferrer">Win32_EncryptableVolume</a> CIM and <code>manage-bde.exe -status</code>.</td>
+          <td><span class="status-pass">PASS</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="sec">
     <h2>Sources</h2>
     <ol class="sources-list">
       <li><a href="https://learn.microsoft.com/en-us/windows/whats-new/whats-new-windows-11-version-26h2" target="_blank" rel="noopener noreferrer">What's new in Windows 11, version 26H2 for IT pros — Microsoft Learn</a></li>
@@ -512,6 +573,18 @@
       <li><a href="https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-operatingsystem" target="_blank" rel="noopener noreferrer">Win32_OperatingSystem class (Caption vs. legacy ProductName) — Microsoft Learn</a></li>
       <li><a href="https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-battery" target="_blank" rel="noopener noreferrer">Win32_Battery class (BatteryStatus values 1–11) — Microsoft Learn</a></li>
       <li><a href="https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/aa394515(v=vs.85)" target="_blank" rel="noopener noreferrer">Win32_Volume class (DirtyBitSet) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/release-health/release-information" target="_blank" rel="noopener noreferrer">Windows 10 release information (1507–22H2 &amp; LTSC) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information" target="_blank" rel="noopener noreferrer">Windows 11 release information (21H2–26H2) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontroller.starttype" target="_blank" rel="noopener noreferrer">ServiceController.StartType property (.NET Framework 4.6.1+) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview" target="_blank" rel="noopener noreferrer">Network Connectivity Status Indicator (NCSI) overview — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume" target="_blank" rel="noopener noreferrer">Win32_EncryptableVolume class (BitLocker / Device Encryption CIM) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/powershell/module/bitlocker/get-bitlockervolume" target="_blank" rel="noopener noreferrer">Get-BitLockerVolume (BitLocker PowerShell Module) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/powershell/module/dism/repair-windowsimage?view=windowsserver2025-ps" target="_blank" rel="noopener noreferrer">Repair-WindowsImage (Dism PowerShell Module) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/repair-a-windows-image?view=windows-11" target="_blank" rel="noopener noreferrer">Repair a Windows Image (DISM) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/win32/winprog64/file-system-redirector" target="_blank" rel="noopener noreferrer">File System Redirector (Sysnative &amp; PROCESSOR_ARCHITEW6432) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/windows/win32/winprog64/wow64-implementation-details" target="_blank" rel="noopener noreferrer">WOW64 Implementation Details (ProgramW6432) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/split-path?view=powershell-5.1" target="_blank" rel="noopener noreferrer">Split-Path (PowerShell 5.1 -LiteralPath vs -Parent parameter sets) — Microsoft Learn</a></li>
+      <li><a href="https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/start-process?view=powershell-5.1" target="_blank" rel="noopener noreferrer">Start-Process (PowerShell 5.1 -ArgumentList validation) — Microsoft Learn</a></li>
     </ol>
   </section>
 </main>

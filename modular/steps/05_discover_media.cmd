@@ -10,8 +10,9 @@ exit /b 1
 # ------------------------------------------------------------------------
 # TIER 2: REPAIR SOURCE SELECTION (Ready-Drive USB / Mounted ISO / Split SWM)
 # ------------------------------------------------------------------------
+$osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
 Write-Log '[Check 6/11] Scanning ready drives D:-Z: for Windows USB or mounted ISO media...'
-Update-RepairProgress -Stage 'Tier 2: Repair Source' -Operation 'Scanning drives for Windows 11 USB/ISO/SWM media' -Percent 15
+Update-RepairProgress -Stage 'Tier 2: Repair Source' -Operation "Scanning drives for $osLabel USB/ISO/SWM media" -Percent 15
 $useLocalMedia = $false
 $dismSourceArg = $null
 $foundMedia    = $null
@@ -26,12 +27,13 @@ foreach ($drv in ([IO.DriveInfo]::GetDrives() | Where-Object { $_.Name -match '^
         continue
     }
     Write-Log "  [Drive] $ltr (Type: $($drv.DriveType), Format: $($drv.DriveFormat))"
+    $archSub = if ([Environment]::Is64BitOperatingSystem) { 'x64' } else { 'x86' }
     if (-not $foundMedia) {
         foreach ($cand in @(
-            @{ Path = "$ltr\sources\install.wim";     Type = 'WIM' },
-            @{ Path = "$ltr\sources\install.esd";     Type = 'ESD' },
-            @{ Path = "$ltr\x64\sources\install.wim"; Type = 'WIM' },
-            @{ Path = "$ltr\x64\sources\install.esd"; Type = 'ESD' }
+            @{ Path = "$ltr\sources\install.wim";          Type = 'WIM' },
+            @{ Path = "$ltr\sources\install.esd";          Type = 'ESD' },
+            @{ Path = "$ltr\$archSub\sources\install.wim"; Type = 'WIM' },
+            @{ Path = "$ltr\$archSub\sources\install.esd"; Type = 'ESD' }
         )) {
             if (Test-Path -LiteralPath $cand.Path) {
                 $foundMedia = $cand.Path
@@ -41,10 +43,10 @@ foreach ($drv in ([IO.DriveInfo]::GetDrives() | Where-Object { $_.Name -match '^
             }
         }
         if (-not $foundMedia -and -not $foundSwm) {
-            foreach ($swm in @("$ltr\sources\install.swm", "$ltr\x64\sources\install.swm")) {
+            foreach ($swm in @("$ltr\sources\install.swm", "$ltr\$archSub\sources\install.swm")) {
                 if (Test-Path -LiteralPath $swm) {
                     $foundSwm   = $swm
-                    $swmPattern = Join-Path (Split-Path $swm -Parent) 'install*.swm'
+                    $swmPattern = Join-Path ([IO.Path]::GetDirectoryName($swm)) 'install*.swm'
                     Write-Log "    [MATCH] Found split FAT32 WIM $swm"
                     break
                 }
@@ -72,21 +74,47 @@ if ($foundMedia) {
 }
 
 if ($selectedFile) {
-    Write-Log "  [Running] Get-WindowsImage -ImagePath `"$selectedFile`""
-    $images = @(Get-WindowsImage -ImagePath $selectedFile)
+    Write-Log "  [Running] Get-WindowsImageCompat -ImagePath `"$selectedFile`""
+    $images = @(Get-WindowsImageCompat -ImagePath $selectedFile)
     foreach ($img in $images) {
         Write-Host ("    Index {0}: {1}" -f $img.ImageIndex, $img.ImageName)
         Write-LogOnly ("    [Image] Index=$($img.ImageIndex) Name=$($img.ImageName)")
     }
 
-    $matchKey = switch ($script:OsEdition) {
-        'Professional' { 'Pro' }
-        'Core'         { 'Home' }
-        default        { $script:OsEdition }
+    $matchPattern = switch ($script:OsEdition) {
+        'CoreSingleLanguage'       { 'Home Single Language' }
+        'CoreCountrySpecific'      { 'Home China' }
+        'CoreN'                    { 'Home N' }
+        'Core'                     { 'Home' }
+        'ProfessionalWorkstation'  { 'Pro for Workstations' }
+        'ProfessionalWorkstationN' { 'Pro N for Workstations' }
+        'ProfessionalEducation'    { 'Pro Education' }
+        'ProfessionalEducationN'   { 'Pro Education N' }
+        'ProfessionalN'            { 'Pro N' }
+        'Professional'             { 'Pro' }
+        'EnterpriseSN'             { 'Enterprise N LTSC|Enterprise N LTSB' }
+        'EnterpriseS'              { 'Enterprise LTSC|Enterprise LTSB' }
+        'IoTEnterpriseS'           { 'IoT Enterprise LTSC' }
+        'EnterpriseN'              { 'Enterprise N' }
+        'EducationN'               { 'Education N' }
+        default                    { [regex]::Escape($script:OsEdition) }
     }
     $defaultIdx = 1
+    $exactMatch = $false
     foreach ($img in $images) {
-        if ($img.ImageName -match [regex]::Escape($matchKey)) { $defaultIdx = $img.ImageIndex; break }
+        if ($img.ImageName -match "(^|\s)($matchPattern)$") {
+            $defaultIdx = $img.ImageIndex
+            $exactMatch = $true
+            break
+        }
+    }
+    if (-not $exactMatch) {
+        foreach ($img in $images) {
+            if ($img.ImageName -match "($matchPattern)") {
+                $defaultIdx = $img.ImageIndex
+                break
+            }
+        }
     }
     Write-Log "  [Auto-Match] Suggested index for $($script:OsEdition): $defaultIdx"
 
@@ -102,7 +130,7 @@ if ($selectedFile) {
             'Re-run and select a valid image index.'
         )
     }
-    $detail = Get-WindowsImage -ImagePath $selectedFile -Index $chosenIdx
+    $detail = Get-WindowsImageCompat -ImagePath $selectedFile -Index $chosenIdx
     $spBuild = Get-Prop $detail 'SPBuild' 'N/A'
     Write-Log "  [Selected Media] Index=$($detail.ImageIndex) | Name=$($detail.ImageName) | Version=$($detail.Version) | SPBuild=$spBuild"
 
@@ -115,21 +143,38 @@ if ($selectedFile) {
         $mediaBuildInt = $mediaVer.Build
     }
     $buildDiffers = $false
+    $sharedEnablement = $false
     if ($osBuildInt -gt 0) {
         if ($mediaBuildInt -gt 0) {
-            $buildDiffers = ($mediaBuildInt -ne $osBuildInt)
+            if ($mediaBuildInt -ne $osBuildInt) {
+                $win10v19Shared = ($osBuildInt -ge 18362 -and $osBuildInt -le 18363 -and $mediaBuildInt -ge 18362 -and $mediaBuildInt -le 18363)
+                $win10Shared    = ($osBuildInt -ge 19041 -and $osBuildInt -le 19045 -and $mediaBuildInt -ge 19041 -and $mediaBuildInt -le 19045)
+                $win11Shared    = ($osBuildInt -ge 22621 -and $osBuildInt -le 22631 -and $mediaBuildInt -ge 22621 -and $mediaBuildInt -le 22631)
+                if ($win10v19Shared -or $win10Shared -or $win11Shared) {
+                    $sharedEnablement = $true
+                } else {
+                    $buildDiffers = $true
+                }
+            }
         } else {
             $buildDiffers = ("$($detail.Version)" -notlike "*$osBuildInt*")
         }
     }
+    if ($sharedEnablement) {
+        Write-Log "  [INFO] Shared enablement-package servicing branch matched (Media build $mediaBuildInt vs OS build $osBuildInt)."
+        Write-Log '         Base WIM is branch-compatible; if DISM reports 0x800f081f due to newer cumulative updates, use refreshed media or Windows Update.'
+    }
     if ($buildDiffers) {
         $mismatch = $true
         Write-Log "  [SANITY WARN] Media version ($($detail.Version)) differs from installed build ($($script:OsBuild))!"
+        if (($osBuildInt -ge 22000 -and $mediaBuildInt -gt 0 -and $mediaBuildInt -lt 22000) -or ($osBuildInt -lt 22000 -and $mediaBuildInt -ge 22000)) {
+            Write-Log '  [OS FAMILY MISMATCH] Selected media and installed OS are different Windows generations (Windows 10 vs Windows 11)!'
+        }
         if ($osBuildInt -ge 26100) {
-            Write-Log '  [25H2/26H2 NOTE] Windows 11 24H2/25H2/26H2 use checkpoint cumulative updates; an older base ISO may trigger 0x800f081f/0x800f0915.'
+            Write-Log '  [24H2/25H2/26H2 NOTE] Windows 11 24H2/25H2/26H2 use checkpoint cumulative updates; an older base ISO may trigger 0x800f081f/0x800f0915.'
         }
     }
-    if ($script:OsEdition -match 'Enterprise|Education' -and $detail.ImageName -notmatch 'Enterprise|Education|Business') {
+    if ($script:OsEdition -match 'Enterprise|Education|IoT' -and $detail.ImageName -notmatch 'Enterprise|Education|Business|IoT') {
         $mismatch = $true
         Write-Log "  [SANITY WARN] Installed edition ($($script:OsEdition)) differs from selected media ($($detail.ImageName))!"
     }
@@ -140,7 +185,7 @@ if ($selectedFile) {
                 '[STOPPED] Aborted due to Windows media edition/build mismatch.',
                 "Installed: $($script:OsName) ($($script:OsEdition), Build $($script:OsBuild))",
                 "Selected : $($detail.ImageName) (Version $($detail.Version))",
-                'Use matching Windows 11 media or run online Windows Update mode.'
+                "Use matching $osLabel media or run online Windows Update mode."
             )
         }
     }

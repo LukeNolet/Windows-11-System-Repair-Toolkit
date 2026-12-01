@@ -1,8 +1,43 @@
 # Changelog
 
-All notable changes to the Windows 11 System Repair Suite are documented in this file.
+All notable changes to the Windows 10 & Windows 11 System Repair Suite are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html), formatted for clean rendering in GitHub Flavored Markdown.
+
+## [2.0.0] - 2026-11-30
+
+### Added
+- **Split Standalone Scripts with Automatic Compatibility Handoff:**
+  - **`windows11_repair.cmd`** is now streamlined for **Windows 11 25H2 and newer (`Build >= 26200`)** and automatically hands off (`Invoke-Pre25H2CompatHandoff`) to sibling `windows_repair_compat.cmd` with preserved CLI switches if launched on 24H2 or older.
+  - **`windows_repair_compat.cmd`** is a dedicated standalone compatibility script targeting **Windows 11 24H2 and older plus all Windows 10 builds (`10240–26100`, 1507–22H2 + LTSB/LTSC 2015–2024)** with all legacy fallback layers (`ReleaseId`, `CurrentBuildNumber`, `Get-ServiceStartTypeCompat`, dual NCSI `msftconnecttest.com -> msftncsi.com`, `x64`/`x86` dual-arch USB scan, and shared enablement branches `18362–18363`, `19041–19045`, `22621–22631`).
+  - **`modular/`** remains the universal 23-file suite covering all Windows 10 and Windows 11 builds (`10240–26300+`).
+- **WOW64 `Sysnative`, PowerShell 7 Auto-Detection & 5 CLI Switches** across both standalone scripts and `modular/`:
+  - Detects 32-bit WOW64 launches (`PROCESSOR_ARCHITEW6432`) and routes `System32` through `%SystemRoot%\Sysnative` while resolving 64-bit `pwsh.exe` via `ProgramW6432` ([File System Redirector](https://learn.microsoft.com/en-us/windows/win32/winprog64/file-system-redirector), [WOW64 Implementation Details](https://learn.microsoft.com/en-us/windows/win32/winprog64/wow64-implementation-details)).
+  - Added `/ForcePS5`, `/NonInteractive`, `/NoWT`, `/NoLog`, and `/AllowScroll` (also accepting `-Flag`), preserved across UAC relaunch, `wt.exe` auto-launch, and pre-25H2 handoff via `Get-ForwardSwitchArgs`.
+- **Stale Keystroke Flush (`Clear-ConsoleKeyBuffer`):** Clears buffered stray keystrokes prior to timed prompts (`Read-TimedYesNo`, `Read-TimedIndex`) and skippable waits (`Wait-SkippableSeconds`).
+- **MIT License, Regenerated 8-Page Technical Guide & Web Workbench Updates:** Added repository root `LICENSE` (MIT), regenerated `docs/windows11_repair_guide.pdf` for `v2.0.0`, exposed `windows_repair_compat.cmd` in the API, dual standalone download buttons, simulator standalone routing indicator, unit tests, and `scripts/verify_toolkit.mjs` covering all 25 `.cmd` files + `modular/README.txt`.
+
+### Changed
+- **Windows Terminal Auto-Launch (`Invoke-TerminalHostCheck`):** Switched from a 20-second interactive prompt to automatic launch in `wt.exe` (`wt.exe -w new new-tab --title ... cmd.exe /c call "<path>" <fwdArgs>`) when `wt.exe` is installed outside `$env:WT_SESSION`, with opt-out via `/NoWT` or `/NonInteractive` ([Windows Terminal CLI](https://learn.microsoft.com/en-us/windows/terminal/command-line-arguments)).
+- **Readability & Maintainability Refactor:** Decomposed the monolithic execution bodies of `windows11_repair.cmd` and `windows_repair_compat.cmd` into flat, single-responsibility stage helpers (`Invoke-WrapTarget`, `Test-AdminAndLaunchDir`, `Get-InstalledOsInfo`, `Test-RuntimeAndLocks`, `Test-DiskAndReboot`, `Find-LocalMediaCandidate`, `Resolve-RepairSource`, `Test-ServicesAndNetwork`, `Test-PowerAndDisk`, `Invoke-RepairPipeline`) and extracted `Test-BitLockerPreBootPin` and `Test-DismModuleReady` with flattened guard clauses and zero behavioral regressions.
+
+### Fixed
+- **PowerShell 5.1 `Split-Path -LiteralPath ... -Parent` AmbiguousParameterSet Bug:** Replaced `Split-Path -LiteralPath $wrapPath -Parent` and `Split-Path $swm -Parent` with `[IO.Path]::GetDirectoryName(...)` across both standalone scripts and `modular/` ([`Split-Path` PS 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/split-path?view=powershell-5.1)).
+- **PowerShell 5.1 Empty `-ArgumentList` Validation Error:** Fixed `Invoke-WrapTarget` to pass `ArgumentList` only when non-empty ([`Start-Process` PS 5.1](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/start-process?view=powershell-5.1)).
+- **Special-Character Path Quoting:** Updated UAC relaunch, `wt.exe` auto-launch, compat handoff, and `.cmd`/`.bat` wrapper invocations to use `cmd.exe /c call "<path>"` so paths with spaces and parentheses execute reliably.
+- **PowerShell 7 `Dism` & `BitLocker` Module Safety:** Added cached `Test-DismModuleReady` (`Import-Module Dism` try/catch before calling `Repair-WindowsImage`/`Get-WindowsImage`) so module-load failures fall back cleanly to `System32\dism.exe` without swallowing genuine DISM HRESULT errors, and isolated `try/catch` around `Get-BitLockerVolume` before falling back to `Win32_EncryptableVolume` CIM and `manage-bde.exe`.
+
+## [1.11.0] - 2026-11-29
+
+### Added
+- **Universal Windows 10 (1507–22H2 + LTSC) & Windows 11 (21H2–26H2) Compatibility Layers** across both standalone `windows11_repair.cmd` and the 23-file `modular/` suite (existing filenames preserved for backward compatibility):
+  - **OS Version & Family Detection (`modular/steps/02_os_info.cmd` & standalone):** Reads `DisplayVersion` and falls back to `ReleaseId` on Windows 10 1507–2004 / LTSC 2015–2019, falls back `UBR` to `N/A`, and classifies `OsFamily` (`Windows 10` for builds `10240–21999`, `Windows 11` for `>= 22000`) ([Windows 10 release information](https://learn.microsoft.com/en-us/windows/release-health/release-information), [Windows 11 release information](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information)).
+  - **`.NET 4.6.0` Service StartType Fallback (`modular/steps/06_check_services.cmd` & standalone):** Added `Get-ServiceStartTypeCompat` so stock Windows 10 1507 / LTSC 2015 (where `ServiceController.StartType` is absent prior to .NET Framework 4.6.1) falls back to `HKLM:\SYSTEM\CurrentControlSet\Services\<name>\Start` and `Win32_Service` CIM ([`ServiceController.StartType`](https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontroller.starttype)).
+  - **Shared Enablement-Package Branch Matching & Expanded Edition Table (`modular/steps/05_discover_media.cmd` & standalone):** Recognizes shared enablement-package servicing branches (`19041–19045` for Win 10 2004–22H2; `22621–22631` for Win 11 22H2–23H2) as compatible base branches while warning on OS generation mismatches (Win 10 vs Win 11) and Win 11 24H2–26H2 checkpoint CUs (`>= 26100`); added explicit `EditionID` mappings for Home Single Language, Home N, Pro N, Pro for Workstations, Pro Education, Enterprise/N, Education/N, Enterprise LTSC/LTSB, and IoT Enterprise LTSC.
+  - **Dual-Endpoint NCSI Fallback (`modular/steps/07_check_wsus_ncsi.cmd` & standalone):** Probes `http://www.msftconnecttest.com/connecttest.txt` first and falls back to `http://www.msftncsi.com/ncsi.txt` (`-UseBasicParsing -TimeoutSec 5`) for Windows 10 1507/1511 and legacy corporate firewall allowlists ([NCSI Overview](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview)).
+  - **DISM PowerShell Module-to-`dism.exe` Compatibility Library (`modular/lib/dism_compat.cmd` & standalone):** Added `Invoke-DismImageOp` and `Get-WindowsImageCompat` to use `Repair-WindowsImage` / `Get-WindowsImage` first and fall back to `%SystemRoot%\System32\dism.exe` (`/CheckHealth`, `/ScanHealth`, `/RestoreHealth`, `/StartComponentCleanup`, `/Get-WimInfo`) when the `Dism` PowerShell module cannot be loaded ([Repair a Windows Image](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/repair-a-windows-image?view=windows-11), [`Repair-WindowsImage`](https://learn.microsoft.com/en-us/powershell/module/dism/repair-windowsimage?view=windowsserver2025-ps)).
+  - **BitLocker / Device Encryption CIM & `manage-bde.exe` Fallback (`modular/lib/reboot_bitlocker.cmd` & standalone):** Added `Win32_EncryptableVolume` (`root\CIMV2\Security\MicrosoftVolumeEncryption`) and `manage-bde.exe -status` fallback when `Get-BitLockerVolume` is absent on Windows 10/11 Home or minimal SKUs ([`Win32_EncryptableVolume`](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume), [`Get-BitLockerVolume`](https://learn.microsoft.com/en-us/powershell/module/bitlocker/get-bitlockervolume)).
+  - **OS-Aware Guidance & Web Workbench Updates:** Updated error notices (including build-gated `0x800f0915` Win 11 22H2+ recovery advice), window titles, `scripts/verify_toolkit.mjs` (24 `.cmd` files + `modular/README.txt`), and the companion web workbench (Windows 10 build presets & explicit `Corruption Detected — Repairing` ScanHealth status label).
 
 ## [1.10.0] - 2026-11-29
 

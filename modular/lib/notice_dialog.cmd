@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 echo [INFO] lib\notice_dialog.cmd - Non-Elevated Repair Notice Dialog
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
+echo [INFO] Reusable CMD/PowerShell 5.0/5.1/7.x subroutine module.
 echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
 echo.
 pause
@@ -49,6 +49,15 @@ function Show-RepairNotice {
     }
 
     $sLogDisp = if ($script:SessionLog) { $script:SessionLog } else { '(not started yet)' }
+
+    if ($env:TOOLKIT_NON_INTERACTIVE -eq '1') {
+        Write-Host ''
+        $body | ForEach-Object { Write-Host $_ }
+        Write-Host "Notice log : $noticePath"
+        Write-Host "Session log: $sLogDisp"
+        if ($IsElevated) { [Environment]::Exit($ExitCode) } else { exit $ExitCode }
+    }
+
     $nPathCmd = ($noticePath -replace '[&%^()!|<>"]', '_')
     $sLogCmd  = ($sLogDisp   -replace '[&%^()!|<>"]', '_')
     $cmdLine  = "cmd.exe /c title System Repair Notice & type `"$nPathCmd`" & echo. & echo Notice log: `"$nPathCmd`" & echo Session log: `"$sLogCmd`" & echo. & pause"

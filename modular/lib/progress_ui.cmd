@@ -25,8 +25,9 @@ function Update-RepairProgress {
         $script:ProgOp    = $Operation
         $script:ProgPct   = $Percent
     }
+    $osTag    = if ($script:OsFamily) { $script:OsFamily } else { 'Windows 10/11' }
     $guardTag = if ($script:QuickEditDisabled) { 'Anti-Pause: ON' } else { 'Anti-Pause: OFF' }
-    $activity = if ($Paused) { "Windows 11 System Repair [PAUSED | $guardTag]" } else { "Windows 11 System Repair [RUNNING | $guardTag]" }
+    $activity = if ($Paused) { "$osTag System Repair [PAUSED | $guardTag]" } else { "$osTag System Repair [RUNNING | $guardTag]" }
     $status   = if ($Paused) { "PAUSED - $Stage ($Percent%)" } else { "$Stage ($Percent%)" }
     try {
         if ($SecondsRemaining -ge 0) {
@@ -38,19 +39,20 @@ function Update-RepairProgress {
     try {
         if ($Paused) {
             $remTag = if ($SecondsRemaining -ge 0) { " (${SecondsRemaining}s)" } else { '' }
-            $Host.UI.RawUI.WindowTitle = "[PAUSED$remTag] [$Percent%] Windows 11 System Repair - $Stage"
+            $Host.UI.RawUI.WindowTitle = "[PAUSED$remTag] [$Percent%] $osTag System Repair - $Stage"
         } else {
-            $Host.UI.RawUI.WindowTitle = "[$Percent%] Windows 11 System Repair - $Stage"
+            $Host.UI.RawUI.WindowTitle = "[$Percent%] $osTag System Repair - $Stage"
         }
     } catch {}
     Set-TaskbarProgress -State ($(if ($Paused) { 4 } else { 1 })) -Percent $Percent
 }
 
 function Clear-RepairProgress {
+    $osTag = if ($script:OsFamily) { $script:OsFamily } else { 'Windows 10/11' }
     Set-TaskbarProgress -State 0 -Percent 0
     Exit-NoScrollBuffer
     try {
-        Write-Progress -Id 1 -Activity 'Windows 11 System Repair' -Completed
+        Write-Progress -Id 1 -Activity "$osTag System Repair" -Completed
     } catch {}
     if ($null -ne $script:OrigWindowTitle) {
         try { $Host.UI.RawUI.WindowTitle = $script:OrigWindowTitle } catch {}

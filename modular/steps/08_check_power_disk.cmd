@@ -41,8 +41,8 @@ if ($freeGb -lt 5) {
         Write-Log '  [Running] dism.exe /Online /Cleanup-Image /AnalyzeComponentStore'
         & "$env:SystemRoot\System32\dism.exe" /Online /Cleanup-Image /AnalyzeComponentStore
         if ($LASTEXITCODE -ne 0) { Invoke-DismFailure -Code $LASTEXITCODE }
-        Write-Log '  [Running] Repair-WindowsImage -Online -StartComponentCleanup'
-        $cln = Repair-WindowsImage -Online -StartComponentCleanup
+        Write-Log '  [Running] Invoke-DismImageOp -Operation StartComponentCleanup'
+        $cln = Invoke-DismImageOp -Operation 'StartComponentCleanup'
         if ($cln.RestartNeeded) { Invoke-ScheduledReboot }
         $freeGb = [int][Math]::Floor((Get-PSDrive -Name $driveLtr -PSProvider FileSystem).Free / 1GB)
         Write-Log "  [PASS] Cleanup complete. Free space on $env:SystemDrive is now $freeGb GB."

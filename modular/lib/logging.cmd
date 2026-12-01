@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 echo [INFO] lib\logging.cmd - Per-PC Logging, Get-Prop & Symlink Check
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
+echo [INFO] Reusable CMD/PowerShell 5.0/5.1/7.x subroutine module.
 echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
 echo.
 pause
@@ -9,6 +9,8 @@ exit /b 1
 #===PS1_START===
 $script:SessionLog = $null
 $script:UnsafeDir  = $false
+$script:OsFamily   = 'Windows 10/11'
+$script:OsBuildInt = 0
 
 function Write-Log {
     param([Parameter(Mandatory)][string]$Message)
@@ -45,6 +47,12 @@ function Test-IsReparsePoint {
 }
 
 function Initialize-SessionLog {
+    if ($env:TOOLKIT_NO_LOG -eq '1') {
+        $script:SessionLog = $null
+        Write-Host '[INFO] Session file logging disabled (/NoLog).'
+        return
+    }
+
     $ts      = Get-Date -Format 'yyyyMMdd_HHmmss'
     $logName = "dism_repair_$($env:COMPUTERNAME)_$ts.log"
     $primary = Join-Path $ScriptDir $logName
@@ -57,7 +65,7 @@ function Initialize-SessionLog {
 
     $header = @(
         '============================================================================',
-        "  WINDOWS 11 SYSTEM REPAIR SESSION LOG [$(Get-Date -Format 'ddd MM/dd/yyyy HH:mm:ss.ff')]",
+        "  WINDOWS 10/11 SYSTEM REPAIR SESSION LOG [$(Get-Date -Format 'ddd MM/dd/yyyy HH:mm:ss.ff')]",
         '============================================================================',
         "Script Dir : $ScriptDir",
         "Work Dir   : $((Get-Location).Path)",

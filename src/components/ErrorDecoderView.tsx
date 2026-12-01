@@ -99,7 +99,7 @@ export default function ErrorDecoderView() {
           <div className="mt-3">
             {detectedFromLog.length === 0 ? (
               <p className="font-mono text-xs text-[#92400E]">
-                No known DISM/CBS HRESULT matched. Inspect C:\Windows\Logs\DISM\dism.log and CBS.log directly or retry with matching Windows 11 media.
+                No known DISM/CBS HRESULT matched. Inspect C:\Windows\Logs\DISM\dism.log and CBS.log directly or retry with matching Windows 10/11 media.
               </p>
             ) : (
               <div className="space-y-2">

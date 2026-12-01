@@ -26,7 +26,7 @@ export default function ComplianceAuditView() {
                 : 'border-[#D1D5DB] bg-white text-[#374151] hover:border-[#111827]'
             }`}
           >
-            25H2/26H2 Compliance Audit (HTML)
+            Win 10/11 Compliance Audit (HTML)
           </button>
           <button
             type="button"
@@ -37,7 +37,7 @@ export default function ComplianceAuditView() {
                 : 'border-[#D1D5DB] bg-white text-[#374151] hover:border-[#111827]'
             }`}
           >
-            10-Page Technical Guide (PDF)
+            8-Page Technical Guide (PDF)
           </button>
           <button
             type="button"
@@ -77,7 +77,7 @@ export default function ComplianceAuditView() {
       {subTab === 'audit' && (
         <div className="border border-[#D1D5DB] bg-white">
           <iframe
-            title="Windows 11 Pro 25H2 and 26H2 Compliance Audit"
+            title="Windows 10 and Windows 11 System Repair Compliance Audit"
             src="/docs/windows11_25h2_26h2_audit.html"
             className="h-[820px] w-full border-0"
           />

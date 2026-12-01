@@ -29,11 +29,12 @@ $reb = Read-TimedYesNo -Prompt 'Do you want to restart your PC in 2 minutes? (cl
 if ($reb -eq 'Y') { Invoke-ScheduledReboot }
 
 if ($sfcErr -ne 0) {
+    $osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
     Show-RepairNotice -IsElevated -ExitCode $sfcErr -Lines @(
         "[WARNING] System File Checker (sfc /scannow) exited with code $sfcErr.",
         'Meaning: Unrepairable corrupt files found OR Windows Resource Protection could not complete.',
         "Step 1: Filter CBS.log for [SR] entries in $env:SystemRoot\Logs\CBS\CBS.log.",
-        'Step 2: If corruption persists, re-run with matching Windows 11 USB/ISO media or perform an in-place repair upgrade.'
+        "Step 2: If corruption persists, re-run with matching $osLabel USB/ISO media or perform an in-place repair upgrade."
     )
 }
 

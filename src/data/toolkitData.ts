@@ -8,14 +8,14 @@ export interface DismErrorEntry {
   severity: 'source' | 'store' | 'system' | 'access';
 }
 
-// Verbatim HRESULT catalog from modular/lib/dism_errors.cmd
+// Verbatim HRESULT catalog from modular/lib/dism_errors.cmd (v2.0.0 OS-aware)
 export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
   {
     codes: ['-2146498529'],
     hex: '0x800f081f',
     symbol: 'CBS_E_SOURCE_MISSING',
     cause: 'DISM could not locate clean replacement source files (WSUS or mismatched media build).',
-    nextStep1: 'Attach Windows 11 USB/ISO media matching your exact OS edition/build and re-run.',
+    nextStep1: 'Attach Windows 10/11 USB/ISO media matching your exact OS edition/build and re-run.',
     nextStep2: 'Check Group Policy for optional component installation / WSUS settings.',
     severity: 'source',
   },
@@ -24,7 +24,7 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
     hex: '0x800f0906',
     symbol: 'CBS_E_DOWNLOAD_FAILURE',
     cause: 'Unable to download repair payload from Windows Update (firewall, proxy, or offline).',
-    nextStep1: 'Check internet/proxy/firewall access, or attach matching Windows 11 USB/ISO media.',
+    nextStep1: 'Check internet/proxy/firewall access, or attach matching Windows 10/11 USB/ISO media.',
     nextStep2: 'Re-run in Local media mode (/LimitAccess) to repair completely offline.',
     severity: 'source',
   },
@@ -33,7 +33,7 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
     hex: '0x800f0907',
     symbol: 'CBS_E_GROUPPOLICY_DISALLOWED',
     cause: 'Group Policy blocked DISM from downloading repair files from Windows Update.',
-    nextStep1: 'Attach matching Windows 11 USB/ISO media and re-run in Local mode.',
+    nextStep1: 'Attach matching Windows 10/11 USB/ISO media and re-run in Local mode.',
     nextStep2: 'Inspect HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU (UseWUServer).',
     severity: 'source',
   },
@@ -42,7 +42,7 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
     hex: '0x800f0954',
     symbol: 'WSUS_REPAIR_SOURCE_BLOCKED',
     cause: 'WSUS (UseWUServer=1) is active and lacks optional component / image repair payload files.',
-    nextStep1: 'Attach matching Windows 11 USB/ISO media and re-run in Local mode (/LimitAccess).',
+    nextStep1: 'Attach matching Windows 10/11 USB/ISO media and re-run in Local mode (/LimitAccess).',
     nextStep2: 'Or enable Group Policy "Specify settings for optional component installation and component repair" (RepairContentServerSource=2).',
     severity: 'source',
   },
@@ -51,8 +51,8 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
     hex: '0x800f0915',
     symbol: 'CBS_E_REPAIR_FAILED',
     cause: 'DISM could not locate valid repair content for severe component store corruption.',
-    nextStep1: 'Attach matching Windows 11 USB/ISO media (same build/patch level) and re-run.',
-    nextStep2: 'If persistent, use Settings -> System -> Recovery -> Fix problems using Windows Update.',
+    nextStep1: 'Attach matching Windows 10/11 USB/ISO media (same build/patch level) and re-run.',
+    nextStep2: 'Win 11 22H2+ (build >= 22621): Settings -> System -> Recovery -> Fix problems using Windows Update. Older Win 10/11: run an in-place repair upgrade.',
     severity: 'store',
   },
   {
@@ -79,7 +79,7 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
     symbol: 'ERROR_SXS_ASSEMBLY_MISSING',
     cause: 'Referenced WinSxS assembly is missing from the component store.',
     nextStep1: 'Search CBS.log for SXS_ASSEMBLY_MISSING to identify the missing component.',
-    nextStep2: 'Retry with matching Windows 11 USB/ISO media or perform an in-place repair upgrade.',
+    nextStep2: 'Retry with matching Windows 10/11 USB/ISO media or perform an in-place repair upgrade.',
     severity: 'store',
   },
   {
@@ -87,7 +87,7 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
     hex: '0x80073712',
     symbol: 'ERROR_SXS_COMPONENT_STORE_CORRUPT',
     cause: 'WinSxS component store metadata is damaged.',
-    nextStep1: 'Run Repair-WindowsImage -Online -StartComponentCleanup, then retry with matching media.',
+    nextStep1: 'Run DISM /Online /Cleanup-Image /StartComponentCleanup, then retry with matching media.',
     nextStep2: 'If corruption remains, perform an in-place repair upgrade (keeps files and apps).',
     severity: 'store',
   },
@@ -123,7 +123,7 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
     hex: '0x32',
     symbol: 'ERROR_NOT_SUPPORTED',
     cause: 'DISM /Online is not supported in WinPE or when MiniNT registry key exists.',
-    nextStep1: 'Boot into normal Windows 11, or use offline DISM /Image:C:\\ in WinPE.',
+    nextStep1: 'Boot into normal Windows 10/11, or use offline DISM /Image:C:\\ in WinPE.',
     nextStep2: 'Inspect HKLM\\SYSTEM\\CurrentControlSet\\Control\\MiniNT.',
     severity: 'system',
   },
@@ -132,8 +132,8 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
     hex: '0x57',
     symbol: 'ERROR_INVALID_PARAMETER',
     cause: 'Invalid DISM command-line option or malformed /Source path.',
-    nextStep1: 'Verify the USB/ISO media path and index (Get-WindowsImage) and check dism.log.',
-    nextStep2: 'Confirm you are running native 64-bit PowerShell 5.1 / System32\\dism.exe.',
+    nextStep1: 'Verify the USB/ISO media path and index (Get-WindowsImage / dism /Get-WimInfo) and check dism.log.',
+    nextStep2: 'Confirm you are running native 64-bit PowerShell 5.0/5.1 and System32\\dism.exe.',
     severity: 'access',
   },
   {
@@ -157,9 +157,9 @@ export interface PromptTimeoutRule {
 export const PROMPT_TIMEOUT_RULES: PromptTimeoutRule[] = [
   {
     prompt: 'Host Check: Windows Terminal',
-    timeout: '20s',
-    defaultChoice: 'No',
-    behavior: 'Stays in current conhost.exe fallback; Y relaunches in wt.exe (OSC 9;4 progress)',
+    timeout: 'Auto',
+    defaultChoice: 'Auto-Launch',
+    behavior: 'Auto-launches inside wt.exe (/c call) with preserved elevation & CLI flags when installed; pass /NoWT or /NonInteractive to stay in conhost.exe',
   },
   {
     prompt: 'Check 1: UAC Elevation',
@@ -195,7 +195,7 @@ export const PROMPT_TIMEOUT_RULES: PromptTimeoutRule[] = [
     prompt: 'Check 5: Pending Reboot',
     timeout: '30s',
     defaultChoice: 'Yes',
-    behavior: 'Schedules 2-minute reboot; Escape cancels cleanly via Show-RepairNotice',
+    behavior: 'Schedules 2-minute reboot (with BitLocker CIM/manage-bde fallback); Escape cancels cleanly',
   },
   {
     prompt: 'Check 6: Local USB/ISO Media',
@@ -207,13 +207,13 @@ export const PROMPT_TIMEOUT_RULES: PromptTimeoutRule[] = [
     prompt: 'Check 6: Media Image Index',
     timeout: '90s',
     defaultChoice: 'Auto-Match',
-    behavior: 'Read-TimedIndex validates against Get-WindowsImage indices; Enter/timeout selects matched index',
+    behavior: 'Read-TimedIndex validates against Get-WindowsImageCompat indices (supports 15+ Win 10/11/LTSC editions)',
   },
   {
     prompt: 'Checks 8, 9, 10, 11',
     timeout: '90s',
     defaultChoice: 'No',
-    behavior: 'Aborts safely via Show-RepairNotice (Check 8 passes if RepairContentServerSource=2; Check 11 Y runs Cleanup)',
+    behavior: 'Aborts safely via Show-RepairNotice (Check 8 passes if RepairContentServerSource=2; Check 9 probes dual NCSI endpoints)',
   },
   {
     prompt: 'Post-ScanHealth (Healthy)',
@@ -235,17 +235,28 @@ export const PROMPT_TIMEOUT_RULES: PromptTimeoutRule[] = [
   },
 ];
 
+export type OsBuildOption =
+  | '10240 (Win 10 1507)'
+  | '17763 (Win 10 1809 LTSC)'
+  | '19045 (Win 10 22H2)'
+  | '22631 (Win 11 23H2)'
+  | '26100 (Win 11 24H2)'
+  | '26200 (Win 11 25H2)'
+  | '26300 (Win 11 26H2)';
+
+export type OsEditionOption = 'Professional' | 'Core' | 'Enterprise' | 'EnterpriseS';
+
 export interface SimulationConfig {
   hostTerminal: 'wt' | 'conhost';
   isElevated: boolean;
   safeLaunchDir: boolean;
-  osBuild: '26100 (24H2)' | '26200 (25H2)' | '26300 (26H2)';
-  edition: 'Professional' | 'Enterprise' | 'Core';
+  osBuild: OsBuildOption;
+  edition: OsEditionOption;
   winPeOrSafeMode: boolean;
   tiWorkerActive: boolean;
   ntfsDirtyBit: boolean;
   pendingReboot: boolean;
-  localMedia: 'none' | 'matching-wim' | 'split-swm' | 'mismatched-26100-iso';
+  localMedia: 'none' | 'matching-wim' | 'shared-enablement-19041' | 'split-swm' | 'mismatched-26100-iso';
   wsusEnabled: boolean;
   wsusRepairBypass: boolean;
   ncsiOnline: boolean;
@@ -262,6 +273,7 @@ export interface SimulationStepResult {
   id: string;
   tier: string;
   label: string;
+  statusBadge?: string;
   moduleFile: string;
   status: 'pass' | 'warn' | 'blocked' | 'skipped';
   percent: number;
@@ -276,6 +288,7 @@ export interface SimulationResult {
   outcomeKind: 'success' | 'reboot' | 'blocked' | 'error';
   finalTitle: string;
   useLocalMedia: boolean;
+  recommendedStandalone: 'windows11_repair.cmd' | 'windows_repair_compat.cmd';
   steps: SimulationStepResult[];
   noticeLines: string[] | null;
 }
@@ -284,7 +297,7 @@ export const DEFAULT_SIM_CONFIG: SimulationConfig = {
   hostTerminal: 'wt',
   isElevated: true,
   safeLaunchDir: true,
-  osBuild: '26300 (26H2)',
+  osBuild: '26300 (Win 11 26H2)',
   edition: 'Professional',
   winPeOrSafeMode: false,
   tiWorkerActive: false,
@@ -313,12 +326,44 @@ export interface SimulationPreset {
 export const SIMULATION_PRESETS: SimulationPreset[] = [
   {
     id: 'clean-26h2',
-    name: '26H2 Healthy Fast-Path',
+    name: 'Win 11 26H2 Healthy Fast-Path',
     tagline: 'ScanHealth returns Healthy -> 90s gate defaults No -> exits cleanly in seconds',
     config: {
       ...DEFAULT_SIM_CONFIG,
+      osBuild: '26300 (Win 11 26H2)',
       imageHealthState: 'Healthy',
       forceRestoreWhenHealthy: false,
+    },
+  },
+  {
+    id: 'win10-1507-compat',
+    name: 'Win 10 1507 (10240) Compat',
+    tagline: 'ReleaseId fallback, .NET 4.6.0 StartType registry check, conhost.exe & dual NCSI',
+    config: {
+      ...DEFAULT_SIM_CONFIG,
+      hostTerminal: 'conhost',
+      osBuild: '10240 (Win 10 1507)',
+      edition: 'Core',
+      imageHealthState: 'Repairable',
+      dismOutcome: 'ok',
+      sfcOutcome: 'repaired',
+    },
+  },
+  {
+    id: 'win10-22h2-enablement',
+    name: 'Win 10 22H2 + 19041 WIM',
+    tagline: '19041 base WIM matches 19045 enablement branch -> skips Tier 3 -> /LimitAccess',
+    config: {
+      ...DEFAULT_SIM_CONFIG,
+      hostTerminal: 'conhost',
+      osBuild: '19045 (Win 10 22H2)',
+      edition: 'Professional',
+      localMedia: 'shared-enablement-19041',
+      wsusEnabled: true,
+      ncsiOnline: false,
+      imageHealthState: 'Repairable',
+      dismOutcome: 'ok',
+      sfcOutcome: 'repaired',
     },
   },
   {
@@ -341,7 +386,7 @@ export const SIMULATION_PRESETS: SimulationPreset[] = [
     tagline: '24H2 26100 USB vs 26H2 26300 OS -> Check 6 warns, defaults No -> falls back to WU',
     config: {
       ...DEFAULT_SIM_CONFIG,
-      osBuild: '26300 (26H2)',
+      osBuild: '26300 (Win 11 26H2)',
       localMedia: 'mismatched-26100-iso',
       ncsiOnline: true,
       imageHealthState: 'Repairable',
@@ -361,15 +406,6 @@ export const SIMULATION_PRESETS: SimulationPreset[] = [
     },
   },
   {
-    id: 'dirty-bit',
-    name: 'Tier 1 NTFS DirtyBitSet Blocker',
-    tagline: 'Halts in < 50 ms before services/network; recommends chkdsk C: /f',
-    config: {
-      ...DEFAULT_SIM_CONFIG,
-      ntfsDirtyBit: true,
-    },
-  },
-  {
     id: 'dism-800f081f',
     name: 'DISM 0x800f081f + Notice Cascade',
     tagline: 'RestoreHealth fails -> Invoke-DismFailure decodes HRESULT & tails dism.log',
@@ -380,10 +416,12 @@ export const SIMULATION_PRESETS: SimulationPreset[] = [
   },
   {
     id: 'reboot-bitlocker',
-    name: 'Code 3010 + BitLocker Pre-Boot PIN',
-    tagline: 'RestoreHealth requires reboot -> detects BitLocker PIN & schedules /r /t 120',
+    name: 'Code 3010 + BitLocker PIN (CIM)',
+    tagline: 'RestoreHealth returns 3010 -> checks BitLocker PIN (Home/Pro CIM fallback) & /r /t 120',
     config: {
       ...DEFAULT_SIM_CONFIG,
+      osBuild: '17763 (Win 10 1809 LTSC)',
+      edition: 'EnterpriseS',
       dismOutcome: '3010-reboot',
       bitLockerPin: true,
     },
@@ -393,6 +431,16 @@ export const SIMULATION_PRESETS: SimulationPreset[] = [
 export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
   const steps: SimulationStepResult[] = [];
   let useLocalMedia = false;
+
+  const buildNum = cfg.osBuild.split(' ')[0];
+  const buildInt = Number(buildNum);
+  const osFamily = buildInt >= 22000 ? 'Windows 11' : 'Windows 10';
+  const recommendedStandalone: 'windows11_repair.cmd' | 'windows_repair_compat.cmd' =
+    buildInt >= 26200 ? 'windows11_repair.cmd' : 'windows_repair_compat.cmd';
+  const isWin10Rtm = buildInt === 10240;
+  const isPreDisplayVersion = buildInt < 19042;
+  const isHomeEdition = cfg.edition === 'Core';
+  const isBusinessEdition = cfg.edition === 'Enterprise' || cfg.edition === 'EnterpriseS';
 
   const finalizeGuardsLog = [
     '[FINALLY] Clear-RepairProgress (OSC 9;4;0 cleared)',
@@ -407,21 +455,22 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
   steps.push({
     id: 'host-guards',
     tier: 'Host & Guards',
-    label: 'Bootstrap, QuickEdit Anti-Pause & Terminal Host',
+    label: `Bootstrap, QuickEdit Anti-Pause & Terminal Host (${recommendedStandalone})`,
+    statusBadge: cfg.hostTerminal === 'conhost' ? 'Conhost Fallback' : 'WT Auto-Launch',
     moduleFile: 'modular/lib/quickedit_guard.cmd + terminal_host.cmd',
     status: cfg.hostTerminal === 'wt' ? 'pass' : 'warn',
     percent: 5,
     oscState: cfg.hostTerminal === 'wt' ? 'normal' : 'paused',
     detail:
       cfg.hostTerminal === 'wt'
-        ? 'CWD/PATH locked to System32, QuickEdit disabled in-session, $env:WT_SESSION active (OSC 9;4 enabled).'
-        : 'Classic conhost.exe detected; 20s wt.exe switch prompt defaulted to No (stayed in conhost fallback, zero ANSI escapes).',
+        ? `WOW64 Sysnative & PS 5.1/7.x verified, CWD/PATH locked to System32, QuickEdit disabled in-session, Windows Terminal active/auto-launched ($env:WT_SESSION + OSC 9;4).`
+        : `Classic conhost.exe active (${osFamily} fallback or /NoWT); zero ANSI escapes emitted; routed to ${recommendedStandalone}.`,
     logs: [
-      '[INIT] CWD & PATH locked to C:\\Windows\\System32',
+      `[INIT] Target standalone: ${recommendedStandalone} (Build ${buildNum}); WOW64 Sysnative + PS 5.0/5.1/7.x bootstrap locked to System32`,
       '[GUARD] Win32 SetConsoleMode: ENABLE_QUICK_EDIT_MODE cleared (session-only)',
       cfg.hostTerminal === 'wt'
-        ? '[HOST] Windows Terminal detected ($env:WT_SESSION set) -> OSC 9;4 progress enabled'
-        : '[HOST] Classic conhost.exe detected -> [PAUSED (20s)] switch to wt.exe? Default: No (staying in conhost)',
+        ? '[HOST] Windows Terminal active / auto-launched via wt.exe -w new ... /c call -> OSC 9;4 progress enabled'
+        : '[HOST] Classic conhost.exe fallback active (wt.exe not installed or /NoWT passed; zero ANSI escapes)',
     ],
   });
 
@@ -436,6 +485,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       id: 't1-admin',
       tier: 'Tier 1: Hard Blockers',
       label: 'Check 1 & 1b: UAC Admin & Launch Dir Security',
+      statusBadge: 'Blocked — UAC Required',
       moduleFile: 'modular/steps/01_check_admin_dir.cmd',
       status: 'blocked',
       percent: 10,
@@ -447,8 +497,9 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       exitCode: 1,
       outcomeLabel: 'Blocked at Check 1 (UAC Elevation Required)',
       outcomeKind: 'blocked',
-      finalTitle: '[BLOCKED] Windows 11 System Repair',
+      finalTitle: `[BLOCKED] ${osFamily} System Repair`,
       useLocalMedia: false,
+      recommendedStandalone,
       steps,
       noticeLines,
     };
@@ -458,6 +509,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     id: 't1-admin',
     tier: 'Tier 1: Hard Blockers',
     label: 'Check 1 & 1b: UAC Admin, Launch Dir & Sleep Guard',
+    statusBadge: cfg.safeLaunchDir ? undefined : 'User-Writable Dir',
     moduleFile: 'modular/steps/01_check_admin_dir.cmd',
     status: cfg.safeLaunchDir ? 'pass' : 'warn',
     percent: 12,
@@ -475,21 +527,34 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
   });
 
   // Tier 1: OS Info
-  const buildNum = cfg.osBuild.split(' ')[0];
+  const versionSource = isPreDisplayVersion ? 'ReleaseId fallback (pre-20H2)' : 'DisplayVersion';
+  const branchNote =
+    buildInt >= 26100
+      ? 'shared 24H2-26H2 checkpoint CU branch'
+      : buildInt >= 22621
+        ? 'shared Win 11 22H2-23H2 enablement branch'
+        : buildInt >= 19041 && buildInt <= 19045
+          ? 'shared Win 10 2004-22H2 enablement branch'
+          : buildInt === 17763
+            ? 'Windows 10 1809 / LTSC 2019 branch'
+            : 'Windows 10 1507 RTM branch (PS 5.0 / .NET 4.6.0)';
+
   steps.push({
     id: 't1-os',
     tier: 'Tier 1: Hard Blockers',
-    label: `OS Inventory: Windows 11 ${cfg.edition} ${cfg.osBuild}`,
+    label: `OS Inventory: ${osFamily} ${cfg.edition} ${cfg.osBuild}`,
     moduleFile: 'modular/steps/02_os_info.cmd',
     status: 'pass',
     percent: 16,
     oscState: 'normal',
-    detail: `Detected EditionID=${cfg.edition}, CurrentBuild=${buildNum} (shared 24H2-26H2 servicing branch).`,
+    detail: `Detected OsFamily=${osFamily}, EditionID=${cfg.edition}, CurrentBuild=${buildNum} via ${versionSource} (${branchNote}).`,
     logs: [
+      `[INFO] OS Family    : ${osFamily}`,
       `[INFO] OS EditionID : ${cfg.edition}`,
+      `[INFO] Version Key  : ${versionSource}`,
       `[INFO] CurrentBuild : ${cfg.osBuild}`,
-      ...(cfg.edition === 'Enterprise'
-        ? ['[INFO] Enterprise edition detected — check WSUS / KMS / MDM servicing policies if online.']
+      ...(isBusinessEdition
+        ? ['[INFO] Enterprise/LTSC edition detected — check WSUS / KMS / MDM servicing policies if online.']
         : []),
     ],
   });
@@ -502,13 +567,14 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     const noticeLines = [
       `[BLOCKED] ${reason}`,
       cfg.winPeOrSafeMode
-        ? 'Next Step: Boot into normal Windows 11, or run offline DISM /Image:C:\\ in WinPE.'
+        ? `Next Step: Boot into normal ${osFamily}, or run offline DISM /Image:C:\\ in WinPE.`
         : 'Next Step: Wait for Windows Update / TrustedInstaller servicing to finish, then re-run.',
     ];
     steps.push({
       id: 't1-locks',
       tier: 'Tier 1: Hard Blockers',
       label: 'Checks 2 & 3: Runtime Mode & Active Locks',
+      statusBadge: cfg.winPeOrSafeMode ? 'Blocked — WinPE/SafeMode' : 'Blocked — Active Lock',
       moduleFile: 'modular/steps/03_check_runtime_locks.cmd',
       status: 'blocked',
       percent: 20,
@@ -520,8 +586,9 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       exitCode: 1,
       outcomeLabel: cfg.winPeOrSafeMode ? 'Blocked at Check 2 (WinPE / Safe Mode)' : 'Blocked at Check 3 (Active TiWorker Lock)',
       outcomeKind: 'blocked',
-      finalTitle: '[BLOCKED] Windows 11 System Repair',
+      finalTitle: `[BLOCKED] ${osFamily} System Repair`,
       useLocalMedia: false,
+      recommendedStandalone,
       steps,
       noticeLines,
     };
@@ -535,9 +602,9 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     status: 'pass',
     percent: 22,
     oscState: 'normal',
-    detail: 'Normal Windows boot confirmed (no MiniNT / SafeBoot); zero active TiWorker/DISM/SFC locks.',
+    detail: `Normal ${osFamily} boot confirmed (no MiniNT / SafeBoot); zero active TiWorker/DISM/SFC locks.`,
     logs: [
-      '[PASS] Check 2: Normal OS environment confirmed (not WinPE or Safe Mode)',
+      `[PASS] Check 2: Normal ${osFamily} environment confirmed (not WinPE or Safe Mode)`,
       '[PASS] Check 3: No active TiWorker.exe, dism.exe, or sfc.exe lock contention',
     ],
   });
@@ -553,6 +620,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       id: 't1-disk',
       tier: 'Tier 1: Hard Blockers',
       label: 'Checks 4 & 5: NTFS Dirty Bit & Pending Reboot',
+      statusBadge: 'Blocked — Dirty Volume',
       moduleFile: 'modular/steps/04_check_disk_reboot.cmd',
       status: 'blocked',
       percent: 26,
@@ -564,27 +632,33 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       exitCode: 1,
       outcomeLabel: 'Blocked at Check 4 (NTFS DirtyBitSet)',
       outcomeKind: 'blocked',
-      finalTitle: '[BLOCKED] Windows 11 System Repair',
+      finalTitle: `[BLOCKED] ${osFamily} System Repair`,
       useLocalMedia: false,
+      recommendedStandalone,
       steps,
       noticeLines,
     };
   }
+
+  const bitLockerMethod = isHomeEdition
+    ? 'Win32_EncryptableVolume CIM / manage-bde.exe fallback (Home SKU)'
+    : 'Get-BitLockerVolume (with Win32_EncryptableVolume CIM fallback)';
 
   if (cfg.pendingReboot) {
     const noticeLines = [
       '[REBOOT] Check 5: Pending Reboot detected (CBS RebootPending / PendingFileRenameOperations).',
       'Prompt: Schedule 2-minute reboot now? [30s Default: Yes]',
       cfg.bitLockerPin
-        ? '[WARN] BitLocker pre-boot PIN protector detected — technician must enter PIN at reboot.'
-        : '[INFO] BitLocker pre-boot PIN check: no blocking PIN detected.',
-      '[EXEC] shutdown.exe /r /t 120 /d p:2:2 /c "Windows 11 System Repair: Pending reboot required"',
+        ? `[WARN] BitLocker pre-boot PIN detected via ${bitLockerMethod} — enter PIN at reboot.`
+        : `[INFO] BitLocker pre-boot PIN check (${bitLockerMethod}): no blocking PIN detected.`,
+      `[EXEC] shutdown.exe /r /t 120 /d p:2:2 /c "${osFamily} System Repair: Pending reboot required"`,
     ];
     steps.push({
       id: 't1-disk',
       tier: 'Tier 1: Hard Blockers',
       label: 'Checks 4 & 5: NTFS Dirty Bit & Pending Reboot',
-      moduleFile: 'modular/steps/04_check_disk_reboot.cmd',
+      statusBadge: 'Reboot Scheduled',
+      moduleFile: 'modular/steps/04_check_disk_reboot.cmd + lib/reboot_bitlocker.cmd',
       status: 'warn',
       percent: 28,
       oscState: 'paused',
@@ -595,8 +669,9 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       exitCode: 3010,
       outcomeLabel: 'Reboot Scheduled at Check 5 (Pending Reboot)',
       outcomeKind: 'reboot',
-      finalTitle: '[REBOOT SCHEDULED] Windows 11 System Repair',
+      finalTitle: `[REBOOT SCHEDULED] ${osFamily} System Repair`,
       useLocalMedia: false,
+      recommendedStandalone,
       steps,
       noticeLines,
     };
@@ -624,24 +699,70 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       id: 't2-media',
       tier: 'Tier 2: Repair Source',
       label: 'Check 6: Local USB/ISO Media Discovery',
-      moduleFile: 'modular/steps/05_discover_media.cmd',
+      moduleFile: 'modular/steps/05_discover_media.cmd + lib/dism_compat.cmd',
       status: 'pass',
       percent: 38,
       oscState: 'normal',
-      detail: `Matched E:\\sources\\install.wim Index 6 (${cfg.edition} ${buildNum}) -> $useLocalMedia = $true (/LimitAccess).`,
+      detail: `Get-WindowsImageCompat matched E:\\sources\\install.wim (${osFamily} ${cfg.edition} ${buildNum}) -> $useLocalMedia = $true (/LimitAccess).`,
       logs: [
         '[SCAN] Scanning ready drives D:-Z: via [IO.DriveInfo]::GetDrives()',
-        `[FOUND] E:\\sources\\install.wim matched EditionID=${cfg.edition}, Build=${buildNum}`,
+        `[COMPAT] Get-WindowsImageCompat enumerated E:\\sources\\install.wim (cmdlet / dism.exe /Get-WimInfo fallback)`,
+        `[FOUND] Auto-matched EditionID=${cfg.edition}, Build=${buildNum}`,
         '[MODE] Local ISO/USB mode active (/Source:WIM:E:\\sources\\install.wim:6 /LimitAccess)',
       ],
     });
+  } else if (cfg.localMedia === 'shared-enablement-19041') {
+    const isWin10Enablement = buildInt >= 19041 && buildInt <= 19045;
+    if (isWin10Enablement) {
+      useLocalMedia = true;
+      steps.push({
+        id: 't2-media',
+        tier: 'Tier 2: Repair Source',
+        label: 'Check 6: Shared Enablement Branch Match (19041 -> 19045)',
+        statusBadge: 'Shared Branch OK',
+        moduleFile: 'modular/steps/05_discover_media.cmd + lib/dism_compat.cmd',
+        status: 'pass',
+        percent: 38,
+        oscState: 'normal',
+        detail: `Media build 19041 matches installed ${cfg.osBuild} (shared Windows 10 2004–22H2 enablement servicing branch) -> /LimitAccess active.`,
+        logs: [
+          '[SCAN] Found E:\\sources\\install.wim (Image Build 19041)',
+          `[PASS] Check 6: 19041 and ${buildNum} share the Windows 10 2004-22H2 enablement servicing branch`,
+          '[MODE] Local ISO/USB mode active ($useLocalMedia = $true, /LimitAccess)',
+        ],
+      });
+    } else {
+      useLocalMedia = false;
+      const genMismatch = buildInt >= 22000;
+      steps.push({
+        id: 't2-media',
+        tier: 'Tier 2: Repair Source',
+        label: genMismatch
+          ? 'Check 6: OS Generation Mismatch Guard (Win 10 WIM on Win 11)'
+          : 'Check 6: Windows 10 Build Mismatch Guard',
+        statusBadge: 'Media Mismatch Guard',
+        moduleFile: 'modular/steps/05_discover_media.cmd',
+        status: 'warn',
+        percent: 38,
+        oscState: 'paused',
+        detail: genMismatch
+          ? `USB image is Windows 10 (19041) but OS is ${osFamily} (${buildNum}). 90s prompt defaulted No -> Online Windows Update.`
+          : `USB image build 19041 does not match installed ${cfg.osBuild}. 90s prompt defaulted No -> Online Windows Update.`,
+        logs: [
+          genMismatch
+            ? `[WARN] Check 6: OS generation mismatch — Windows 10 media (19041) on ${osFamily} (${buildNum})`
+            : `[WARN] Check 6: Media build 19041 != installed ${buildNum}`,
+          '[PROMPT] Use mismatched media anyway? [90s Default: No] -> Declined; falling back to Online WU',
+        ],
+      });
+    }
   } else if (cfg.localMedia === 'split-swm') {
     useLocalMedia = true;
     steps.push({
       id: 't2-media',
       tier: 'Tier 2: Repair Source',
       label: 'Check 6: FAT32 Split-.swm Discovery & Export',
-      moduleFile: 'modular/steps/05_discover_media.cmd',
+      moduleFile: 'modular/steps/05_discover_media.cmd + lib/dism_compat.cmd',
       status: 'pass',
       percent: 38,
       oscState: 'normal',
@@ -655,18 +776,26 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     });
   } else if (cfg.localMedia === 'mismatched-26100-iso') {
     useLocalMedia = false;
+    const isWin10Os = buildInt < 22000;
     steps.push({
       id: 't2-media',
       tier: 'Tier 2: Repair Source',
-      label: 'Check 6: 25H2/26H2 Checkpoint CU Mismatch Guard',
+      label: isWin10Os
+        ? 'Check 6: OS Generation Mismatch Guard (Win 11 ISO on Win 10)'
+        : 'Check 6: 25H2/26H2 Checkpoint CU Mismatch Guard',
+      statusBadge: isWin10Os ? 'OS Generation Mismatch' : 'Checkpoint CU Guard',
       moduleFile: 'modular/steps/05_discover_media.cmd',
       status: 'warn',
       percent: 38,
       oscState: 'paused',
-      detail: `USB image build 26100 lags installed ${cfg.osBuild} (checkpoint CU mismatch risk: 0x800f081f). 90s prompt defaulted No -> Online Windows Update.`,
+      detail: isWin10Os
+        ? `USB image is Windows 11 (26100) but OS is ${osFamily} (${buildNum}). Cross-generation media rejected -> Online Windows Update.`
+        : `USB image build 26100 lags installed ${cfg.osBuild} (checkpoint CU mismatch risk: 0x800f081f). 90s prompt defaulted No -> Online Windows Update.`,
       logs: [
-        `[WARN] Check 6: Media build 26100 != installed ${cfg.osBuild} (build >= 26100 checkpoint CU branch)`,
-        '[WARN] Using older RTM media against patched 25H2/26H2 can trigger DISM 0x800f081f / 0x800f0915',
+        isWin10Os
+          ? `[WARN] Check 6: OS generation mismatch — Windows 11 media (26100) on ${osFamily} (${buildNum})`
+          : `[WARN] Check 6: Media build 26100 != installed ${cfg.osBuild} (build >= 26100 checkpoint CU branch)`,
+        '[WARN] Using mismatched media can trigger DISM 0x800f081f / 0x800f0915',
         '[PROMPT] Use mismatched media anyway? [90s Default: No] -> Declined; falling back to Online WU',
       ],
     });
@@ -689,6 +818,10 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
   }
 
   // Tier 3: Check 7 (Services) + Checks 8 & 9 (WSUS & NCSI)
+  const startTypeMethod = isWin10Rtm
+    ? 'Registry Start value + Win32_Service CIM fallback (.NET 4.6.0 compat)'
+    : 'ServiceController.StartType (with Registry/CIM fallback)';
+
   if (useLocalMedia) {
     steps.push({
       id: 't3-services',
@@ -698,22 +831,22 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       status: 'pass',
       percent: 48,
       oscState: 'normal',
-      detail: 'TrustedInstaller & CryptSvc verified; online-only wuauserv/BITS skipped in Local ISO mode.',
+      detail: `TrustedInstaller & CryptSvc verified via ${startTypeMethod}; online-only wuauserv/BITS skipped in Local ISO mode.`,
       logs: [
-        '[PASS] Check 7: TrustedInstaller & CryptSvc available',
+        `[PASS] Check 7: TrustedInstaller & CryptSvc available (${startTypeMethod})`,
         '[SKIP] Online-only wuauserv & BITS check skipped ($useLocalMedia = $true)',
       ],
     });
     steps.push({
       id: 't3-wsus-ncsi',
       tier: 'Tier 3: Services & Web',
-      label: 'Checks 8 & 9: WSUS & NCSI HTTP Probe',
+      label: 'Checks 8 & 9: WSUS & Dual-Endpoint NCSI Probe',
       moduleFile: 'modular/steps/07_check_wsus_ncsi.cmd',
       status: 'skipped',
       percent: 54,
       oscState: 'normal',
       detail: 'Bypassed completely because Local ISO/USB mode (/LimitAccess) requires zero network access.',
-      logs: ['[SKIP] Checks 8 & 9 (WSUS UseWUServer & NCSI HTTP probe) bypassed in offline Local Media mode'],
+      logs: ['[SKIP] Checks 8 & 9 (WSUS UseWUServer & dual NCSI HTTP probe) bypassed in offline Local Media mode'],
     });
   } else {
     steps.push({
@@ -724,26 +857,27 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       status: 'pass',
       percent: 48,
       oscState: 'normal',
-      detail: 'TrustedInstaller, CryptSvc, wuauserv, and BITS verified healthy.',
-      logs: ['[PASS] Check 7: TrustedInstaller, CryptSvc, wuauserv, and BITS ready'],
+      detail: `TrustedInstaller, CryptSvc, wuauserv, and BITS verified via Get-ServiceStartTypeCompat (${startTypeMethod}).`,
+      logs: [`[PASS] Check 7: TrustedInstaller, CryptSvc, wuauserv, and BITS ready (${startTypeMethod})`],
     });
 
     const wsusBlocked = cfg.wsusEnabled && !cfg.wsusRepairBypass;
     if (wsusBlocked || !cfg.ncsiOnline) {
       const msg = wsusBlocked
         ? 'Check 8: WSUS policy UseWUServer=1 detected without RepairContentServerSource=2 (may fail with 0x800f081f / 0x800f0954; 90s Default: No).'
-        : 'Check 9: Microsoft NCSI HTTP probe (-UseBasicParsing -TimeoutSec 5) failed / offline (90s Default: No).';
+        : 'Check 9: Both NCSI probes (msftconnecttest.com/connecttest.txt & msftncsi.com/ncsi.txt) failed / offline (90s Default: No).';
       const noticeLines = [
         `[BLOCKED] ${msg}`,
-        'Next Step 1: Attach matching Windows 11 USB/ISO media to repair offline via /LimitAccess.',
+        `Next Step 1: Attach matching ${osFamily} USB/ISO media to repair offline via /LimitAccess.`,
         wsusBlocked
           ? 'Next Step 2: Enable RepairContentServerSource=2 under HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\Servicing.'
-          : 'Next Step 2: Verify internet, DNS, proxy, or firewall connectivity to www.msftconnecttest.com.',
+          : 'Next Step 2: Verify internet, DNS, proxy, or firewall access to msftconnecttest.com or msftncsi.com.',
       ];
       steps.push({
         id: 't3-wsus-ncsi',
         tier: 'Tier 3: Services & Web',
-        label: 'Checks 8 & 9: WSUS Registry & NCSI HTTP Probe',
+        label: 'Checks 8 & 9: WSUS Registry & Dual-Endpoint NCSI Probe',
+        statusBadge: wsusBlocked ? 'Blocked — WSUS Policy' : 'Blocked — Offline NCSI',
         moduleFile: 'modular/steps/07_check_wsus_ncsi.cmd',
         status: 'blocked',
         percent: 54,
@@ -755,8 +889,9 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
         exitCode: 1,
         outcomeLabel: wsusBlocked ? 'Blocked at Check 8 (WSUS Policy)' : 'Blocked at Check 9 (NCSI Offline)',
         outcomeKind: 'blocked',
-        finalTitle: '[BLOCKED] Windows 11 System Repair',
+        finalTitle: `[BLOCKED] ${osFamily} System Repair`,
         useLocalMedia: false,
+        recommendedStandalone,
         steps,
         noticeLines,
       };
@@ -765,19 +900,23 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     steps.push({
       id: 't3-wsus-ncsi',
       tier: 'Tier 3: Services & Web',
-      label: 'Checks 8 & 9: WSUS Registry & NCSI HTTP Probe',
+      label: 'Checks 8 & 9: WSUS Registry & Dual-Endpoint NCSI Probe',
       moduleFile: 'modular/steps/07_check_wsus_ncsi.cmd',
       status: 'pass',
       percent: 54,
       oscState: 'normal',
       detail: cfg.wsusEnabled
-        ? 'UseWUServer=1 active, but RepairContentServerSource=2 permits direct WU repair content; NCSI returned 200 OK.'
-        : 'UseWUServer != 1; NCSI HTTP probe (-UseBasicParsing -TimeoutSec 5) returned 200 OK.',
+        ? 'UseWUServer=1 active, but RepairContentServerSource=2 permits direct WU repair content; NCSI probe returned 200 OK.'
+        : isWin10Rtm
+          ? 'UseWUServer != 1; dual NCSI probe verified via legacy msftncsi.com/ncsi.txt fallback (-UseBasicParsing -TimeoutSec 5).'
+          : 'UseWUServer != 1; dual NCSI probe (msftconnecttest.com -> msftncsi.com) returned 200 OK.',
       logs: [
         cfg.wsusEnabled
           ? '[PASS] Check 8: WSUS UseWUServer=1 active, but RepairContentServerSource=2 permits direct Windows Update repair content'
           : '[PASS] Check 8: No blocking WSUS UseWUServer=1 policy detected',
-        '[PASS] Check 9: Invoke-WebRequest -UseBasicParsing NCSI check succeeded (HTTP 200)',
+        isWin10Rtm
+          ? '[PASS] Check 9: Dual NCSI probe (-UseBasicParsing -TimeoutSec 5) succeeded via msftncsi.com/ncsi.txt fallback'
+          : '[PASS] Check 9: Dual NCSI probe (-UseBasicParsing -TimeoutSec 5) succeeded via msftconnecttest.com/connecttest.txt',
       ],
     });
   }
@@ -791,12 +930,13 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       `[BLOCKED] ${msg}`,
       !cfg.acPowerConnected
         ? 'Next Step: Connect AC power adapter before running DISM /RestoreHealth.'
-        : 'Next Step: Free at least 5-10 GB on C: or answer Y to run DISM /StartComponentCleanup.',
+        : 'Next Step: Free at least 5-10 GB on C: or answer Y to run Invoke-DismImageOp StartComponentCleanup.',
     ];
     steps.push({
       id: 't4-power-disk',
       tier: 'Tier 4: Power & Disk',
       label: 'Checks 10 & 11: AC Power & Free Disk Space',
+      statusBadge: !cfg.acPowerConnected ? 'Blocked — On Battery' : 'Blocked — Low Disk',
       moduleFile: 'modular/steps/08_check_power_disk.cmd',
       status: 'blocked',
       percent: 62,
@@ -808,8 +948,9 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       exitCode: 1,
       outcomeLabel: !cfg.acPowerConnected ? 'Blocked at Check 10 (On Battery)' : 'Blocked at Check 11 (Low Disk Space)',
       outcomeKind: 'blocked',
-      finalTitle: '[BLOCKED] Windows 11 System Repair',
+      finalTitle: `[BLOCKED] ${osFamily} System Repair`,
       useLocalMedia,
+      recommendedStandalone,
       steps,
       noticeLines,
     };
@@ -832,24 +973,32 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
 
   // Repair Pipeline: Steps 1-2 (CheckHealth -> 30s -> ScanHealth -> Conditional Gate)
   const healthySkip = cfg.imageHealthState === 'Healthy' && !cfg.forceRestoreWhenHealthy;
+  const dismEngine = isWin10Rtm ? 'dism.exe fallback (or Dism cmdlet)' : 'Repair-WindowsImage (dism.exe fallback ready)';
+
   steps.push({
     id: 'pipe-health-scan',
     tier: 'Repair Pipeline',
     label: 'Steps 1-2: CheckHealth -> 30s Wait -> ScanHealth',
-    moduleFile: 'modular/steps/09_dism_health_scan.cmd',
+    statusBadge:
+      cfg.imageHealthState === 'Repairable'
+        ? 'Corruption Detected — Repairing'
+        : healthySkip
+          ? 'Healthy — Skip Gate'
+          : 'Healthy — Forced Run',
+    moduleFile: 'modular/steps/09_dism_health_scan.cmd + lib/dism_compat.cmd',
     status: cfg.imageHealthState === 'Healthy' ? 'pass' : 'warn',
     percent: 74,
     oscState: healthySkip ? 'clear' : 'normal',
     detail:
       cfg.imageHealthState === 'Healthy'
         ? healthySkip
-          ? 'ImageHealthState = Healthy -> 90s gate defaulted No -> skipping RestoreHealth & SFC.'
-          : 'ImageHealthState = Healthy -> Technician chose Y to force RestoreHealth & sfc /scannow.'
-        : 'ImageHealthState = Repairable -> corruption detected; proceeding to Step 3 RestoreHealth.',
+          ? `ImageHealthState = Healthy (${dismEngine}) -> 90s gate defaulted No -> skipping RestoreHealth & SFC.`
+          : `ImageHealthState = Healthy (${dismEngine}) -> Technician chose Y to force RestoreHealth & sfc /scannow.`
+        : `ImageHealthState = Repairable (${dismEngine}) -> corruption detected (expected warning); proceeding to Step 3 RestoreHealth.`,
     logs: [
-      '[STEP 1/4] Repair-WindowsImage -Online -CheckHealth',
+      `[STEP 1/4] Invoke-DismImageOp -Operation CheckHealth (Engine=${dismEngine})`,
       '[WAIT] Wait-SkippableSeconds 30 (press Enter to skip)',
-      `[STEP 2/4] Repair-WindowsImage -Online -ScanHealth -> ImageHealthState: ${cfg.imageHealthState}`,
+      `[STEP 2/4] Invoke-DismImageOp -Operation ScanHealth -> ImageHealthState: ${cfg.imageHealthState}`,
       ...(healthySkip
         ? [
             '[GATE] Component store is Healthy. Run RestoreHealth & sfc /scannow anyway? [90s Default: No] -> No',
@@ -866,8 +1015,9 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       exitCode: 0,
       outcomeLabel: 'Completed Cleanly (Image Healthy — Skipped RestoreHealth)',
       outcomeKind: 'success',
-      finalTitle: '[100% | HEALTHY] Windows 11 System Repair',
+      finalTitle: `[100% | HEALTHY] ${osFamily} System Repair`,
       useLocalMedia,
+      recommendedStandalone,
       steps,
       noticeLines: null,
     };
@@ -878,22 +1028,23 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     const noticeLines = [
       '[REBOOT] Step 3/4 RestoreHealth returned Exit Code 3010 (ERROR_SUCCESS_REBOOT_REQUIRED).',
       cfg.bitLockerPin
-        ? '[WARN] BitLocker pre-boot PIN protector detected — enter PIN when workstation restarts.'
-        : '[INFO] BitLocker pre-boot PIN check: no blocking PIN detected.',
-      '[EXEC] shutdown.exe /r /t 120 /d p:2:2 /c "Windows 11 System Repair: DISM requires restart"',
+        ? `[WARN] BitLocker pre-boot PIN detected via ${bitLockerMethod} — enter PIN when workstation restarts.`
+        : `[INFO] BitLocker pre-boot PIN check (${bitLockerMethod}): no blocking PIN detected.`,
+      `[EXEC] shutdown.exe /r /t 120 /d p:2:2 /c "${osFamily} System Repair: DISM requires restart"`,
     ];
     steps.push({
       id: 'pipe-restore',
       tier: 'Repair Pipeline',
       label: 'Step 3: DISM RestoreHealth (Code 3010 Reboot)',
+      statusBadge: 'Reboot Required (3010)',
       moduleFile: 'modular/steps/10_dism_restore.cmd + lib/reboot_bitlocker.cmd',
       status: 'warn',
       percent: 88,
       oscState: 'paused',
-      detail: 'RestoreHealth completed with Code 3010; BitLocker PIN checked & 120s reboot scheduled.',
+      detail: `RestoreHealth completed with Code 3010; BitLocker PIN checked (${bitLockerMethod}) & 120s reboot scheduled.`,
       logs: [
         '[WAIT] Wait-SkippableSeconds 30',
-        `[STEP 3/4] Repair-WindowsImage -Online -RestoreHealth ${useLocalMedia ? '-Source <LocalMedia> -LimitAccess' : '(Windows Update)'}`,
+        `[STEP 3/4] Invoke-DismImageOp -Operation RestoreHealth ${useLocalMedia ? '-Source <LocalMedia> -LimitAccess' : '(Windows Update)'}`,
         ...noticeLines,
         ...finalizeGuardsLog,
       ],
@@ -902,8 +1053,9 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       exitCode: 3010,
       outcomeLabel: 'Reboot Scheduled (DISM Code 3010)',
       outcomeKind: 'reboot',
-      finalTitle: '[REBOOT 120s] Windows 11 System Repair',
+      finalTitle: `[REBOOT 120s] ${osFamily} System Repair`,
       useLocalMedia,
+      recommendedStandalone,
       steps,
       noticeLines,
     };
@@ -922,14 +1074,15 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       id: 'pipe-restore',
       tier: 'Repair Pipeline',
       label: `Step 3: DISM RestoreHealth Failed (${errEntry.hex})`,
+      statusBadge: `Failed — ${errEntry.hex}`,
       moduleFile: 'modular/steps/10_dism_restore.cmd + lib/dism_errors.cmd',
       status: 'blocked',
       percent: 86,
       oscState: 'error',
-      detail: `Invoke-DismFailure decoded ${errEntry.hex} (${errEntry.symbol}) and launched non-elevated Show-RepairNotice cascade.`,
+      detail: `Invoke-DismFailure decoded ${errEntry.hex} (${errEntry.symbol}) for ${osFamily} and launched non-elevated Show-RepairNotice cascade.`,
       logs: [
         '[WAIT] Wait-SkippableSeconds 30',
-        `[STEP 3/4] Repair-WindowsImage -Online -RestoreHealth ${useLocalMedia ? '-Source <LocalMedia> -LimitAccess' : '(Windows Update)'}`,
+        `[STEP 3/4] Invoke-DismImageOp -Operation RestoreHealth ${useLocalMedia ? '-Source <LocalMedia> -LimitAccess' : '(Windows Update)'}`,
         '[LOG] Tailing last 20 lines of C:\\Windows\\Logs\\DISM\\dism.log',
         ...noticeLines,
         ...finalizeGuardsLog,
@@ -939,8 +1092,9 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       exitCode: Number(errEntry.codes[0]),
       outcomeLabel: `DISM Failed (${errEntry.hex} / ${errEntry.symbol})`,
       outcomeKind: 'error',
-      finalTitle: `[ERROR ${errEntry.hex}] Windows 11 System Repair`,
+      finalTitle: `[ERROR ${errEntry.hex}] ${osFamily} System Repair`,
       useLocalMedia,
+      recommendedStandalone,
       steps,
       noticeLines,
     };
@@ -950,16 +1104,16 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     id: 'pipe-restore',
     tier: 'Repair Pipeline',
     label: 'Step 3: DISM RestoreHealth',
-    moduleFile: 'modular/steps/10_dism_restore.cmd',
+    moduleFile: 'modular/steps/10_dism_restore.cmd + lib/dism_compat.cmd',
     status: 'pass',
     percent: 86,
     oscState: 'normal',
     detail: useLocalMedia
       ? 'Offline RestoreHealth succeeded using Local USB/ISO (/LimitAccess).'
-      : 'Online RestoreHealth succeeded via Windows Update.',
+      : `Online RestoreHealth succeeded via Windows Update (${dismEngine}).`,
     logs: [
       '[WAIT] Wait-SkippableSeconds 30',
-      `[STEP 3/4] Repair-WindowsImage -Online -RestoreHealth ${useLocalMedia ? '-Source <LocalMedia> -LimitAccess' : '(Windows Update)'}`,
+      `[STEP 3/4] Invoke-DismImageOp -Operation RestoreHealth ${useLocalMedia ? '-Source <LocalMedia> -LimitAccess' : '(Windows Update)'}`,
       '[PASS] Component store repair completed cleanly (Exit Code 0)',
     ],
   });
@@ -970,7 +1124,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     ? [
         '[WARN] sfc /scannow returned non-zero: Windows Resource Protection found corrupt files but was unable to fix some of them.',
         'Action: Extracted CBS [SR] lines to session log & opened non-elevated Show-RepairNotice.',
-        'Next Step: Reboot and re-run once, or perform an in-place repair upgrade.',
+        `Next Step: Reboot and re-run once, or perform an in-place ${osFamily} repair upgrade.`,
       ]
     : null;
 
@@ -978,6 +1132,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     id: 'pipe-sfc',
     tier: 'Repair Pipeline',
     label: 'Step 4: sfc /scannow, CBS [SR] Tail & Finalize',
+    statusBadge: sfcUnrepairable ? 'SFC Unrepairable Files' : undefined,
     moduleFile: 'modular/steps/11_sfc_finalize.cmd',
     status: sfcUnrepairable ? 'warn' : 'pass',
     percent: 100,
@@ -1012,9 +1167,10 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
           : 'Completed With SFC Warnings (Check CBS [SR] Log)',
     outcomeKind: sfcUnrepairable ? 'error' : 'success',
     finalTitle: sfcUnrepairable
-      ? '[100% | SFC WARN] Windows 11 System Repair'
-      : '[100% | COMPLETE] Windows 11 System Repair',
+      ? `[100% | SFC WARN] ${osFamily} System Repair`
+      : `[100% | COMPLETE] ${osFamily} System Repair`,
     useLocalMedia,
+    recommendedStandalone,
     steps,
     noticeLines: sfcNotice,
   };

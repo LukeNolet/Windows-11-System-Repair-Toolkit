@@ -15,17 +15,17 @@ Write-Log '  All pre-flight sanity checks complete. Starting repair sequence...'
 Write-Log '============================================================================'
 
 Update-RepairProgress -Stage 'Step 1/4: DISM CheckHealth' -Operation 'Checking component store corruption flag' -Percent 45
-Write-Log '[Step 1/4] Running Repair-WindowsImage -Online -CheckHealth...'
-$chRes = Repair-WindowsImage -Online -CheckHealth
-Write-Log "[PASS] CheckHealth complete: ImageHealthState=$($chRes.ImageHealthState), RestartNeeded=$($chRes.RestartNeeded)"
+Write-Log '[Step 1/4] Running DISM CheckHealth (Repair-WindowsImage -> dism.exe fallback)...'
+$chRes = Invoke-DismImageOp -Operation 'CheckHealth'
+Write-Log "[PASS] CheckHealth complete (Engine=$($chRes.Engine)): ImageHealthState=$($chRes.ImageHealthState), RestartNeeded=$($chRes.RestartNeeded)"
 
 Update-RepairProgress -Stage 'Waiting for Step 2/4' -Operation '30s skippable wait before ScanHealth (press Enter to skip)' -Percent 50
 Wait-SkippableSeconds -Seconds 30 -NextStepLabel 'Step 2/4 (ScanHealth)'
 
 Update-RepairProgress -Stage 'Step 2/4: DISM ScanHealth' -Operation 'Scanning WinSxS component store (may take several minutes)' -Percent 55
-Write-Log '[Step 2/4] Running Repair-WindowsImage -Online -ScanHealth (this may take several minutes)...'
-$scRes = Repair-WindowsImage -Online -ScanHealth
-Write-Log "[PASS] ScanHealth complete: ImageHealthState=$($scRes.ImageHealthState), RestartNeeded=$($scRes.RestartNeeded)"
+Write-Log '[Step 2/4] Running DISM ScanHealth (this may take several minutes)...'
+$scRes = Invoke-DismImageOp -Operation 'ScanHealth'
+Write-Log "[PASS] ScanHealth complete (Engine=$($scRes.Engine)): ImageHealthState=$($scRes.ImageHealthState), RestartNeeded=$($scRes.RestartNeeded)"
 
 if ($scRes.ImageHealthState -eq 'Healthy') {
     Write-Log '[PASS] No component store corruption detected by ScanHealth.'

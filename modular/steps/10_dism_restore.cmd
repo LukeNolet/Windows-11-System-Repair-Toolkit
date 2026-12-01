@@ -20,8 +20,8 @@ if ($useLocalMedia) {
     if ($rc -eq 3010) { Invoke-ScheduledReboot }
     if ($rc -ne 0) { Invoke-DismFailure -Code $rc }
 } else {
-    Write-Log '[Step 3/4] Running Repair-WindowsImage -Online -RestoreHealth (Windows Update)...'
-    $rhRes = Repair-WindowsImage -Online -RestoreHealth
-    Write-Log "[PASS] RestoreHealth complete: ImageHealthState=$($rhRes.ImageHealthState), RestartNeeded=$($rhRes.RestartNeeded)"
+    Write-Log '[Step 3/4] Running DISM RestoreHealth via Windows Update (Repair-WindowsImage -> dism.exe fallback)...'
+    $rhRes = Invoke-DismImageOp -Operation 'RestoreHealth'
+    Write-Log "[PASS] RestoreHealth complete (Engine=$($rhRes.Engine)): ImageHealthState=$($rhRes.ImageHealthState), RestartNeeded=$($rhRes.RestartNeeded)"
     if ($rhRes.RestartNeeded) { Invoke-ScheduledReboot }
 }

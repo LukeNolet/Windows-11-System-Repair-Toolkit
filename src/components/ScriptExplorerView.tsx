@@ -14,7 +14,7 @@ interface ScriptFileMeta {
 }
 
 const CATEGORY_LABELS: Record<ScriptFileMeta['category'], string> = {
-  'single-file': 'Single-File Suite',
+  'single-file': 'Standalone Scripts (25H2+ & Compat)',
   orchestrator: 'Modular Orchestrator',
   lib: 'Reusable Libraries (lib/)',
   step: 'Execution Steps (steps/)',

@@ -38,7 +38,7 @@ export default function SimulatorView() {
   const allLogs = useMemo(() => {
     const lines: string[] = [
       '============================================================================',
-      '  Windows 11 System Repair Script v1.10.0 (Dry-Run Execution Trace)',
+      `  Windows 10 & Windows 11 System Repair Script v2.0.0 (${result.recommendedStandalone})`,
       '============================================================================',
     ];
     for (const step of result.steps) {
@@ -118,7 +118,7 @@ export default function SimulatorView() {
               Host &amp; Tier 1: Hard Blockers
             </h3>
 
-            <div className="mt-3 grid grid-cols-2 gap-3">
+            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="block">
                 <span className="block font-mono text-xs text-[#4B5563]">Terminal Host</span>
                 <select
@@ -132,15 +132,37 @@ export default function SimulatorView() {
               </label>
 
               <label className="block">
-                <span className="block font-mono text-xs text-[#4B5563]">OS Build</span>
+                <span className="block font-mono text-xs text-[#4B5563]">OS Build (Win 10 / 11)</span>
                 <select
                   value={config.osBuild}
                   onChange={(e) => update('osBuild', e.target.value as SimulationConfig['osBuild'])}
                   className="mt-1 w-full border border-[#D1D5DB] bg-white px-2.5 py-1.5 text-sm text-[#111827] focus:border-[#0B57D0] focus:outline-none"
                 >
-                  <option value="26300 (26H2)">26300 (26H2)</option>
-                  <option value="26200 (25H2)">26200 (25H2)</option>
-                  <option value="26100 (24H2)">26100 (24H2)</option>
+                  <optgroup label="Windows 11">
+                    <option value="26300 (Win 11 26H2)">26300 (Win 11 26H2)</option>
+                    <option value="26200 (Win 11 25H2)">26200 (Win 11 25H2)</option>
+                    <option value="26100 (Win 11 24H2)">26100 (Win 11 24H2)</option>
+                    <option value="22631 (Win 11 23H2)">22631 (Win 11 23H2)</option>
+                  </optgroup>
+                  <optgroup label="Windows 10">
+                    <option value="19045 (Win 10 22H2)">19045 (Win 10 22H2)</option>
+                    <option value="17763 (Win 10 1809 LTSC)">17763 (Win 10 1809 LTSC)</option>
+                    <option value="10240 (Win 10 1507)">10240 (Win 10 1507)</option>
+                  </optgroup>
+                </select>
+              </label>
+
+              <label className="block sm:col-span-2">
+                <span className="block font-mono text-xs text-[#4B5563]">Windows Edition (EditionID)</span>
+                <select
+                  value={config.edition}
+                  onChange={(e) => update('edition', e.target.value as SimulationConfig['edition'])}
+                  className="mt-1 w-full border border-[#D1D5DB] bg-white px-2.5 py-1.5 text-sm text-[#111827] focus:border-[#0B57D0] focus:outline-none"
+                >
+                  <option value="Professional">Professional (Pro)</option>
+                  <option value="Core">Core (Home — CIM/manage-bde BitLocker fallback)</option>
+                  <option value="Enterprise">Enterprise</option>
+                  <option value="EnterpriseS">EnterpriseS (LTSC)</option>
                 </select>
               </label>
             </div>
@@ -182,8 +204,9 @@ export default function SimulatorView() {
                 >
                   <option value="none">None (Use Online Windows Update)</option>
                   <option value="matching-wim">Matching install.wim (Offline /LimitAccess)</option>
+                  <option value="shared-enablement-19041">Win 10 19041 Base WIM (Shared 19041–19045 Branch)</option>
                   <option value="split-swm">FAT32 Split install.swm (Export to Temp WIM)</option>
-                  <option value="mismatched-26100-iso">Older 24H2 26100 ISO (Checkpoint CU Mismatch)</option>
+                  <option value="mismatched-26100-iso">Older Win 11 24H2 26100 ISO (Mismatch Guard)</option>
                 </select>
               </label>
 
@@ -332,7 +355,7 @@ export default function SimulatorView() {
                 <span className="font-display text-base font-bold">{result.outcomeLabel}</span>
               </div>
               <span className="font-mono text-xs font-semibold">
-                EXIT CODE {result.exitCode} · {result.useLocalMedia ? 'LOCAL /LIMITACCESS' : 'ONLINE WU'}
+                {result.recommendedStandalone} · EXIT CODE {result.exitCode} · {result.useLocalMedia ? 'LOCAL /LIMITACCESS' : 'ONLINE WU'}
               </span>
             </div>
           </div>
@@ -368,9 +391,24 @@ export default function SimulatorView() {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="font-display text-sm font-semibold text-[#111827]">
-                        {step.label}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-sm font-semibold text-[#111827]">
+                          {step.label}
+                        </span>
+                        {step.statusBadge && (
+                          <span
+                            className={`border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wide ${
+                              step.status === 'warn'
+                                ? 'border-[#D97706] bg-[#FFFBEB] text-[#92400E]'
+                                : step.status === 'blocked'
+                                  ? 'border-[#DC2626] bg-[#FEF2F2] text-[#991B1B]'
+                                  : 'border-[#0F766E] bg-[#F0FDFA] text-[#0A5852]'
+                            }`}
+                          >
+                            {step.statusBadge}
+                          </span>
+                        )}
+                      </div>
                       <span className="font-mono text-[11px] text-[#6B7280]">{step.moduleFile}</span>
                     </div>
                     <p className="mt-0.5 text-xs leading-relaxed text-[#4B5563]">{step.detail}</p>

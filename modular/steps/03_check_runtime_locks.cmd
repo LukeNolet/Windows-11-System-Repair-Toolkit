@@ -8,19 +8,20 @@ pause
 exit /b 1
 #===PS1_START===
 # Check 2/11: WinPE / Safe Mode
+$osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
 Write-Log '[Check 2/11] Checking Windows runtime mode (WinPE/WinRE and Safe Mode)...'
 if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT') {
     Write-Log '  [FAIL] MiniNT registry key is PRESENT (WinPE/WinRE).'
     Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
         '[ERROR] Windows PE / WinRE environment detected (MiniNT key present).',
-        'DISM /Online is not supported in WinPE (Error 50). Boot into normal Windows 11 and re-run.'
+        "DISM /Online is not supported in WinPE (Error 50). Boot into normal $osLabel and re-run."
     )
 }
 if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Option') {
     Write-Log '  [FAIL] SafeBoot\Option registry key is PRESENT (Safe Mode).'
     Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
         '[ERROR] Windows Safe Mode detected.',
-        'Core servicing services cannot run online repairs in Safe Mode. Boot into normal Windows 11 and re-run.'
+        "Core servicing services cannot run online repairs in Safe Mode. Boot into normal $osLabel and re-run."
     )
 }
 Write-Log '  [PASS] Normal Windows runtime environment confirmed.'

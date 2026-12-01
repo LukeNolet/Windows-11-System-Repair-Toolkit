@@ -17,8 +17,9 @@ if (-not $isAdmin) {
     if ($ans -eq 'Y') {
         Write-Host "  [Running] Elevating `"$ScriptPath`" via Start-Process -Verb RunAs..."
         try {
+            $fwdArgs = Get-ForwardSwitchArgs -IncludeNoWT
             Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" `
-                -ArgumentList @('/c', ('"' + $ScriptPath + '"')) `
+                -ArgumentList ('/c call ' + [char]34 + $ScriptPath + [char]34 + $fwdArgs) `
                 -WorkingDirectory "$env:SystemRoot\System32" -Verb RunAs
             Write-Host '  [PASS] Elevated terminal launched. Closing this non-elevated window...'
             exit 0

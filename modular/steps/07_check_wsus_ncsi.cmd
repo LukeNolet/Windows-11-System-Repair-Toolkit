@@ -7,6 +7,7 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
+$osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
 if ($useLocalMedia) {
     Write-Log '[Check 8/11] [SKIP] Local USB/ISO mode active (/LimitAccess) - WSUS check skipped.'
     Write-Log '[Check 9/11] [SKIP] Local USB/ISO mode active (/LimitAccess) - NCSI connectivity check skipped.'
@@ -25,30 +26,40 @@ if ($useLocalMedia) {
         if ($ans -ne 'Y') {
             Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
                 '[STOPPED] Aborted due to WSUS policy redirect (UseWUServer=1).',
-                'Attach matching Windows 11 USB/ISO media and re-run, or enable RepairContentServerSource=2 in Group Policy.'
+                "Attach matching $osLabel USB/ISO media and re-run, or enable RepairContentServerSource=2 in Group Policy."
             )
         }
     } else {
         Write-Log '  [PASS] No WSUS policy redirect (UseWUServer=1) detected.'
     }
 
-    # Check 9/11: NCSI HTTP connectivity (-UseBasicParsing avoids PS 5.1 IE engine!)
-    Write-Log '[Check 9/11] Checking Microsoft NCSI connectivity (http://www.msftconnecttest.com/connecttest.txt)...'
+    # Check 9/11: Dual-endpoint NCSI HTTP connectivity (-UseBasicParsing avoids PS 5.0/5.1 IE engine!)
+    Write-Log '[Check 9/11] Checking Microsoft NCSI connectivity (msftconnecttest.com -> msftncsi.com fallback)...'
     $ncsiOk = $false
-    try {
-        $resp = Invoke-WebRequest -Uri 'http://www.msftconnecttest.com/connecttest.txt' -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
-        if ($resp.StatusCode -eq 200 -and $resp.Content -like '*Microsoft Connect Test*') { $ncsiOk = $true }
-    } catch {}
+    $ncsiMatched = ''
+    foreach ($ep in @(
+        @{ Uri = 'http://www.msftconnecttest.com/connecttest.txt'; Expect = 'Microsoft Connect Test' },
+        @{ Uri = 'http://www.msftncsi.com/ncsi.txt';               Expect = 'Microsoft NCSI' }
+    )) {
+        try {
+            $resp = Invoke-WebRequest -Uri $ep.Uri -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
+            if ($resp.StatusCode -eq 200 -and $resp.Content -like "*$($ep.Expect)*") {
+                $ncsiOk = $true
+                $ncsiMatched = "$($ep.Uri) ($($ep.Expect))"
+                break
+            }
+        } catch {}
+    }
     if (-not $ncsiOk) {
-        Write-Log '  [WARN] Cannot reach Microsoft NCSI endpoint (offline or captive portal).'
+        Write-Log '  [WARN] Cannot reach Microsoft NCSI endpoints (msftconnecttest.com / msftncsi.com - offline or captive portal).'
         $ans = Read-TimedYesNo -Prompt 'Continue without verified Microsoft connectivity?' -Label 'NCSI Connectivity' -TimeoutSeconds 90 -Default 'N'
         if ($ans -ne 'Y') {
             Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
                 '[STOPPED] Aborted due to no connectivity to Microsoft servers.',
-                'Verify internet/firewall access or attach Windows 11 USB/ISO media.'
+                "Verify internet/firewall access or attach matching $osLabel USB/ISO media."
             )
         }
     } else {
-        Write-Log '  [PASS] Microsoft NCSI connectivity verified ("Microsoft Connect Test" received).'
+        Write-Log "  [PASS] Microsoft NCSI connectivity verified via $ncsiMatched."
     }
 }
