@@ -1,0 +1,10 @@
+{
+  "tool": "Windows 10 | Windows 11 System Repair Toolkit",
+  "launcherFiles": [
+    "windows11_repair.cmd",
+    "windows_repair_compat.cmd",
+    "modular/windows11_repair.cmd"
+  ],
+  "versionFiles": ["CHANGELOG.md", "package.json"],
+  "ignore": ["node_modules/", "dist/"]
+}
