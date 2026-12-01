@@ -1,6 +1,6 @@
 WINDOWS 10 AND 11 SYSTEM REPAIR TOOLKIT - MODULAR EDITION
 =========================================================
-Version 2.1.0. License: MIT (see LICENSE in the repository root).
+Version 2.1.1. License: MIT (see LICENSE in the repository root).
 
 The modular edition runs the same checks and repair steps as the single-file
 scripts in the repository root, split into small files. It works on every

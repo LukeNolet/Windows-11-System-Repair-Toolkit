@@ -7,6 +7,23 @@ for all five toolkit repositories are in
 They apply here too. This file adds what is specific to the System Repair Toolkit. When a
 chat request disagrees with these rules, ask the owner before you break one.
 
+## Shared components: one source of truth
+
+The anchor for every shared piece is
+**https://github.com/LukeNolet/Powershell-sub-components-** (branch `main`). The shared
+PowerShell components, the `LAUNCHER v1` block, `tools/verify-toolkit.mjs`,
+`tools/sync-components.mjs`, `tools/Test-ToolkitLaunchers.ps1` and the workflow template
+all come from there, and its `README.md` lists the current version of each component.
+
+- Never edit a shared component, the launcher block or the shared tools in this repository. Change them in the shared repository, then copy the file here unchanged and run `node tools/sync-components.mjs` to refresh the embedded copies.
+- Before you change a script or regenerate documents, compare the `Version` header of each file under `modular/lib/components/` with the catalogue in the shared README. If they differ, say so and update from the shared repository instead of patching here.
+- If this file and the shared `GEMINI.md` disagree on a toolkit-wide rule, the shared `GEMINI.md` wins.
+
+In this repository the shared component files live in `modular/lib/components/` (the
+modular edition loads them from there), and `windows11_repair.cmd` and
+`windows_repair_compat.cmd` embed copies of them between
+`# >>> COMPONENT modular/lib/components/<file>` and `# <<< COMPONENT ...` lines.
+
 ## Source of truth
 
 The `.cmd` files on the `main` branch are the truth. Everything else describes them:
@@ -94,7 +111,8 @@ Do not:
   repair function, the main block or an embedded component differs between them.
 - Never edit an embedded shared component (between `# >>> COMPONENT` and
   `# <<< COMPONENT`) or a file in `modular/lib/components/`. Change it in
-  Powershell-sub-components, then copy the new version into both places.
+  Powershell-sub-components, copy the new file into `modular/lib/components/`, then run
+  `node tools/sync-components.mjs`.
 - Never edit the `LAUNCHER v1` block. It comes from `tools/launcher-block.cmd`.
 - Scripts are pure ASCII with CRLF line endings, and run on Windows PowerShell 5.1
   (64-bit and 32-bit) and PowerShell 7 under `Set-StrictMode -Version 2.0`.
@@ -106,6 +124,7 @@ Do not:
 
 ```
 node tools/verify-toolkit.mjs           # ASCII, CRLF, launcher block, versions
+node tools/sync-components.mjs --check   # embedded components match modular/lib/components
 node scripts/verify_toolkit.mjs         # three editions in sync, forbidden patterns
 node --test src/data/toolkitData.test.ts
 pwsh -File tests/Test-RepairToolkit.ps1 # Windows only, read-only behaviour tests

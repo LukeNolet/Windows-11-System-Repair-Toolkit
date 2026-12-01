@@ -13,7 +13,7 @@ the system runs until you type a confirmation word such as `REPAIR`.
   still working during long DISM and SFC phases.
 - Writes a session log and ends with a summary and a clear exit code.
 
-Current version: **2.1.0** ([CHANGELOG.md](CHANGELOG.md)). License: [MIT](LICENSE).
+Current version: **2.1.1** ([CHANGELOG.md](CHANGELOG.md)). License: [MIT](LICENSE).
 
 ## Which file to run
 
@@ -184,7 +184,8 @@ servicing branch through an enablement package (18362/18363, 19041 to 19045, 226
   `Toolkit-Confirm`, `Toolkit-MemoryCheck`, `Toolkit-SafeHelpers`, `Toolkit-OsInfo`,
   `Toolkit-PendingReboot`, `Toolkit-PowerSource` and `Toolkit-BitLockerStatus`. They are embedded between
   `# >>> COMPONENT` and `# <<< COMPONENT` lines in the single-file editions and stored in
-  `modular/lib/components/`. Update them by copying the new files, never by editing here.
+  `modular/lib/components/`. Update them by copying the new files into
+  `modular/lib/components/` and running `node tools/sync-components.mjs`, never by editing here.
 - The `.cmd` launcher part is the shared `LAUNCHER v1` block (`tools/launcher-block.cmd`).
   `tools/verify-toolkit.mjs` checks it, together with ASCII, CRLF and version numbers.
 - `tests/Test-RepairToolkit.ps1` runs read-only behaviour tests for all three editions on
