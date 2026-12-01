@@ -3,18 +3,18 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Windows 10 and 11 System Repair Toolkit (Modular)
 :: File    : modular\windows11_repair.cmd
-:: Version : 2.0.0
+:: Version : 2.1.0
 :: Target  : Windows 10 and Windows 11, all builds (loads lib\*.cmd and steps\*.cmd)
-:: Runtime : PowerShell 7.x auto-detect, Windows PowerShell 5.0/5.1 fallback (/ForcePS5)
+:: Runtime : PowerShell 7.x if installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Usage   : windows11_repair.cmd [switches] [script-to-wrap [args]]   (/? for help)
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Windows 10 and 11 System Repair Toolkit - Modular"
-set "TOOL_VERSION=2.0.0"
+set "TOOL_VERSION=2.1.0"
 set "TOOL_TITLE=Windows 10/11 System Repair Toolkit (Modular)"
-set "TOOL_ADMIN_REASON=Administrator privileges are required to run DISM, SFC and CHKDSK repairs,"
-set "TOOL_ADMIN_REASON2=query servicing state, and schedule a restart."
-set "TOOL_UAC_DEFAULT=Y"
+set "TOOL_ADMIN_REASON=Administrator rights are needed to run DISM and SFC, read the servicing state,"
+set "TOOL_ADMIN_REASON2=and schedule a restart when you confirm one."
+set "TOOL_UAC_DEFAULT=N"
 set "TOOL_SWITCHES="
 set "TOOL_ALLOW_POSITIONAL=1"
 set "TOOL_PS5_ONLY=0"
@@ -243,46 +243,74 @@ exit /b %PS_EXIT%
 
 :TOOL_ADAPTER
 :: Map the shared TOOLKIT_* variables to the names this payload reads.
-set "TOOLKIT_NON_INTERACTIVE=%TOOLKIT_NONINTERACTIVE%"
-:: Drag-and-drop wrapper: first non-switch argument is a script to run with anti-pause
+:: Drag-and-drop wrapper: the first non-switch argument is a script to run with QuickEdit off.
 set "WRAP_TARGET=%TOOLKIT_POSITIONAL1%"
 set "WRAP_ARGS=%TOOLKIT_POSITIONAL_REST%"
 goto :eof
 
 #===PS1_START===
-if ($PSVersionTable.PSVersion.Major -lt 5) { Write-Host '[ERROR] PowerShell 5.0 or later (Windows 10/11) is required.'; exit 1 }
+if ($PSVersionTable.PSVersion -lt [version]'5.1') { Write-Host '[ERROR] Windows PowerShell 5.1 or PowerShell 7 is required. On Windows 10 1507 or 1511, install Windows Management Framework 5.1 first.'; exit 1 }
 <#
 .SYNOPSIS
-    Windows 10 & Windows 11 System Repair Script - Fully Modular Orchestrator (PowerShell 5.0/5.1 & 7.x)
+    Windows 10 and 11 System Repair Toolkit, modular edition (all Windows 10 and 11 builds).
 .DESCRIPTION
-    Dot-sources 11 reusable lib\*.cmd utility modules and executes 11 granular steps\*.cmd
-    modules inside one shared elevated PowerShell session across all Windows 10
-    (1507-22H2 + LTSC) and Windows 11 (21H2-26H2+) versions. Supports WOW64 Sysnative
-    redirection, PowerShell 7 auto-detection (/ForcePS5), CLI flags (/NonInteractive,
-    /NoWT, /NoLog, /AllowScroll), and drag-and-drop anti-pause execution.
+    Loads lib\components\*.ps1 (shared components), lib\*.cmd and steps\*.cmd into one
+    PowerShell session and runs the same steps as the single-file editions.
+    Changes to the system need a typed word (REPAIR, RESTART, CONTINUE).
+    Exit codes: 0 OK, 1 error, 2 stopped by a check or not confirmed, 3 DISM failed,
+    4 SFC could not repair every file.
 #>
-
 Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 
-$ScriptPath = $env:SCRIPT_PATH
-$ScriptDir  = if ($env:SCRIPT_DIR -match '^[A-Za-z]:\\?$') { $env:SCRIPT_DIR.Substring(0,2) + '\' } else { $env:SCRIPT_DIR.TrimEnd('\') }
-Set-Location -LiteralPath "$env:SystemRoot\System32"
-$env:PATH   = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
-
+# ============================================================================
+# Module loader: shared components first, then lib\*.cmd, then steps\*.cmd
+# ============================================================================
 function Get-CmdModuleBlock {
     param([Parameter(Mandatory)][string]$RelativePath)
     $full = Join-Path $ScriptDir $RelativePath
-    if (-not (Test-Path -LiteralPath $full)) {
-        throw "Required module not found: $full"
-    }
+    if (-not (Test-Path -LiteralPath $full)) { throw "Required module not found: $full" }
     $raw = [IO.File]::ReadAllText($full)
+    if ($full.EndsWith('.ps1', [StringComparison]::OrdinalIgnoreCase)) { return [ScriptBlock]::Create($raw) }
     $m   = '#===PS1_' + 'START==='
     $idx = $raw.IndexOf($m)
-    if ($idx -lt 0) {
-        throw "Invalid module (missing payload marker): $full"
-    }
+    if ($idx -lt 0) { throw "Invalid module (payload marker missing): $full" }
     return [ScriptBlock]::Create($raw.Substring($idx + $m.Length))
+}
+
+$ScriptDir = if ($env:SCRIPT_DIR -match '^[A-Za-z]:\\?$') { $env:SCRIPT_DIR.Substring(0, 2) + '\' } else { "$env:SCRIPT_DIR".TrimEnd('\') }
+foreach ($module in @(
+    'lib\components\Toolkit-ScrollbackReplay.ps1',
+    'lib\components\Toolkit-SessionGuards.ps1',
+    'lib\components\Toolkit-Activity.ps1',
+    'lib\components\Toolkit-Confirm.ps1',
+    'lib\components\Toolkit-MemoryCheck.ps1',
+    'lib\components\Toolkit-SafeHelpers.ps1',
+    'lib\components\Toolkit-OsInfo.ps1',
+    'lib\components\Toolkit-PendingReboot.ps1',
+    'lib\components\Toolkit-PowerSource.ps1',
+    'lib\components\Toolkit-BitLockerStatus.ps1',
+    'lib\logging.cmd',
+    'lib\progress_ui.cmd',
+    'lib\timed_prompts.cmd',
+    'lib\notice_dialog.cmd',
+    'lib\dism_errors.cmd',
+    'lib\dism_compat.cmd',
+    'lib\temp_wim.cmd',
+    'lib\reboot_bitlocker.cmd',
+    'steps\01_check_admin_dir.cmd',
+    'steps\02_os_info.cmd',
+    'steps\03_check_runtime_locks.cmd',
+    'steps\04_check_disk_reboot.cmd',
+    'steps\05_discover_media.cmd',
+    'steps\06_check_services.cmd',
+    'steps\07_check_wsus_ncsi.cmd',
+    'steps\08_check_power_disk.cmd',
+    'steps\09_dism_health_scan.cmd',
+    'steps\10_dism_restore.cmd',
+    'steps\11_sfc_finalize.cmd'
+)) {
+    . (Get-CmdModuleBlock -RelativePath $module)
 }
 
 function Invoke-WrapTarget {
@@ -295,7 +323,7 @@ function Invoke-WrapTarget {
         return 1
     }
     if ($TargetPath.Equals($ScriptPath, [StringComparison]::OrdinalIgnoreCase)) {
-        Write-Host '[ERROR] Cannot wrap windows11_repair.cmd inside itself.'
+        Write-Host '[ERROR] A script cannot wrap itself.'
         return 1
     }
 
@@ -303,10 +331,10 @@ function Invoke-WrapTarget {
     $wrapDir  = [IO.Path]::GetDirectoryName($TargetPath)
     if (-not $wrapDir) { $wrapDir = "$env:SystemRoot\System32" }
     $wrapExt  = [IO.Path]::GetExtension($TargetPath).ToLowerInvariant()
-    $gTag     = if ($script:QuickEditDisabled) { 'Anti-Pause: ON' } else { 'Anti-Pause: OFF' }
+    $qeTag    = if ($script:Guards -and $script:Guards.QuickEditOff) { 'QuickEdit off' } else { 'QuickEdit unchanged' }
 
-    try { $Host.UI.RawUI.WindowTitle = "[RUNNING | $gTag] $wrapName" } catch {}
-    Write-Host "[Anti-Pause] Session-only QuickEdit disabled ($gTag). Running: $TargetPath"
+    try { $Host.UI.RawUI.WindowTitle = "[RUNNING | $qeTag] $wrapName" } catch {}
+    Write-Host "[Wrapper] $qeTag and sleep blocked for this session. Running: $TargetPath"
 
     $startParams = @{
         WorkingDirectory = $wrapDir
@@ -314,13 +342,12 @@ function Invoke-WrapTarget {
         Wait             = $true
         PassThru         = $true
     }
-
     if ($wrapExt -eq '.ps1') {
         $startParams.FilePath     = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
         $startParams.ArgumentList = "-NoProfile -ExecutionPolicy Bypass -File `"$TargetPath`"$TargetArgs"
     } elseif ($wrapExt -eq '.cmd' -or $wrapExt -eq '.bat') {
         $startParams.FilePath     = "$env:SystemRoot\System32\cmd.exe"
-        $startParams.ArgumentList = ('/c call ' + [char]34 + $TargetPath + [char]34 + $TargetArgs)
+        $startParams.ArgumentList = ('/d /c call ' + [char]34 + $TargetPath + [char]34 + $TargetArgs)
     } else {
         $startParams.FilePath = $TargetPath
         $trimmedArgs = $TargetArgs.Trim()
@@ -331,88 +358,104 @@ function Invoke-WrapTarget {
     return $proc.ExitCode
 }
 
-$libModules = @(
-    'lib\logging.cmd',
-    'lib\sleep_guard.cmd',
-    'lib\quickedit_guard.cmd',
-    'lib\terminal_host.cmd',
-    'lib\progress_ui.cmd',
-    'lib\temp_wim.cmd',
-    'lib\timed_prompts.cmd',
-    'lib\notice_dialog.cmd',
-    'lib\dism_errors.cmd',
-    'lib\dism_compat.cmd',
-    'lib\reboot_bitlocker.cmd'
-)
+# ----------------------------------------------------------------------------
+# Session state
+# ----------------------------------------------------------------------------
+$ScriptPath = $env:SCRIPT_PATH
+$ScriptDir  = if ($env:SCRIPT_DIR -match '^[A-Za-z]:\\?$') { $env:SCRIPT_DIR.Substring(0, 2) + '\' } else { "$env:SCRIPT_DIR".TrimEnd('\') }
+Set-Location -LiteralPath "$env:SystemRoot\System32"
+$env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
 
-$stepModules = @(
-    'steps\01_check_admin_dir.cmd',
-    'steps\02_os_info.cmd',
-    'steps\03_check_runtime_locks.cmd',
-    'steps\04_check_disk_reboot.cmd',
-    'steps\05_discover_media.cmd',
-    'steps\06_check_services.cmd',
-    'steps\07_check_wsus_ncsi.cmd',
-    'steps\08_check_power_disk.cmd',
-    'steps\09_dism_health_scan.cmd',
-    'steps\10_dism_restore.cmd',
-    'steps\11_sfc_finalize.cmd'
-)
+$script:SessionLog      = $null
+$script:UnsafeDir       = $false
+$script:TempWim         = $null
+$script:OsName          = ''
+$script:OsEdition       = ''
+$script:OsVersion       = ''
+$script:OsBuild         = ''
+$script:OsBuildInt      = 0
+$script:OsUbr           = ''
+$script:OsType          = ''
+$script:OsFamily        = 'Windows'
+$script:StageTotal      = 7
+$script:StageIndex      = 0
+$script:StageName       = ''
+$script:StageStartUtc   = [DateTime]::UtcNow
+$script:RunStartUtc     = [DateTime]::UtcNow
+$script:StepResults     = New-Object System.Collections.Generic.List[object]
+$script:RestartRequired = $false
+$script:SummaryWritten  = $false
+$script:RunResult       = 'Failed'
+$script:Guards          = $null
 
-# Verify every required module exists before starting
-foreach ($rel in ($libModules + $stepModules)) {
-    $fullPath = Join-Path $ScriptDir $rel
-    if (-not (Test-Path -LiteralPath $fullPath)) {
-        Write-Host "[ERROR] Missing required module: $fullPath"
-        Write-Host 'Extract the full modular folder (keeping lib\ and steps\ intact).'
-        exit 1
+# ----------------------------------------------------------------------------
+# Wrapper mode: a script was dropped on this file. Run it with QuickEdit off
+# and sleep blocked, then return its exit code. No repair steps run.
+# ----------------------------------------------------------------------------
+if (-not [string]::IsNullOrWhiteSpace($env:WRAP_TARGET)) {
+    $script:Guards = Enter-ToolkitSessionGuards -AllowScroll $true -NonInteractive $true
+    $wrapExit = 1
+    try {
+        $wrapExit = Invoke-WrapTarget -TargetPath $env:WRAP_TARGET -TargetArgs ([string]$env:WRAP_ARGS)
+    } finally {
+        Exit-ToolkitSessionGuards -NoReplay
     }
+    $global:TOOLKIT_EXIT_CODE = [int]$wrapExit
+    exit ([int]$wrapExit)
 }
 
-# Load all 11 reusable library modules into the shared session scope
-foreach ($lib in $libModules) {
-    . (Get-CmdModuleBlock -RelativePath $lib)
-}
-
+# ----------------------------------------------------------------------------
+# Repair run
+# ----------------------------------------------------------------------------
+$isInteractive = ($env:TOOLKIT_NONINTERACTIVE -ne '1')
+$script:Guards = Enter-ToolkitSessionGuards -AllowScroll ($env:TOOLKIT_ALLOW_SCROLL -eq '1') -NonInteractive (-not $isInteractive)
+Start-ToolkitActivity -Name $env:TOOL_TITLE -TotalSteps $script:StageTotal
 try {
-    try { $script:OrigWindowTitle = $Host.UI.RawUI.WindowTitle } catch {}
-    Disable-QuickEdit
+    Write-Log '============================================================================'
+    Write-Log "  $($env:TOOL_NAME) v$($env:TOOL_VERSION)"
+    Write-Log "  PowerShell $($PSVersionTable.PSVersion) ($($env:TOOLKIT_PS_ENGINE))   Started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+    Write-Log '  Steps: 1 pre-flight, 2 repair source, 3 services and space, 4 CheckHealth,'
+    Write-Log '         5 ScanHealth, 6 RestoreHealth, 7 SFC. The status line and the window'
+    Write-Log '         title show that the script is still working during long steps.'
+    Write-Log '============================================================================'
 
-    if ($env:WRAP_TARGET) {
-        $wrapArgs = if ($env:WRAP_ARGS) { $env:WRAP_ARGS } else { '' }
-        exit (Invoke-WrapTarget -TargetPath $env:WRAP_TARGET -TargetArgs $wrapArgs)
+    Start-RepairStage -Index 1 -Name 'Pre-flight checks'
+    Test-AdminAndLaunchDir
+    Get-InstalledOsInfo
+    Test-RuntimeAndLocks
+    Test-DiskAndReboot
+    Complete-RepairStage -Result 'Passed'
+
+    Start-RepairStage -Index 2 -Name 'Repair source'
+    $source = Resolve-RepairSource
+    $sourceText = if ($source.UseLocalMedia) { "Local media ($($source.DismSourceArg))" } else { 'Windows Update' }
+    Complete-RepairStage -Result $sourceText
+
+    Start-RepairStage -Index 3 -Name 'Services, network, power and disk space'
+    Test-ServicingServices -UseLocalMedia $source.UseLocalMedia
+    Test-WsusAndInternet -UseLocalMedia $source.UseLocalMedia
+    Test-PowerAndDisk
+    Complete-RepairStage -Result 'Passed'
+
+    $sfcResult  = $null
+    $repairsRan = Invoke-HealthScan
+    if ($repairsRan) {
+        Invoke-RestoreHealth -UseLocalMedia $source.UseLocalMedia -DismSourceArg ([string]$source.DismSourceArg)
+        $sfcResult = Invoke-SfcScan
     }
-
-    Invoke-TerminalSwitchPrompt -TargetScriptPath $ScriptPath -WindowTitle 'Windows 10/11 System Repair'
-    Update-RepairProgress -Stage 'Tier 1: Pre-Flight Checks' -Operation 'Verifying Administrator privileges and launch security' -Percent 5
-
-    Write-Host '============================================================================'
-    Write-Host "  Windows 10 & Windows 11 System Repair Script (Modular | PS $($PSVersionTable.PSVersion))"
-    Write-Host '============================================================================'
-    Write-Host "[INFO] Script directory : $ScriptDir"
-    Write-Host "[INFO] Working directory: $((Get-Location).Path) (locked to System32)"
-    Write-Host ''
-
-    foreach ($step in $stepModules) {
-        . (Get-CmdModuleBlock -RelativePath $step)
-    }
-}
-catch {
-    $hres = $_.Exception.HResult
-    Write-Log "[ERROR] Unhandled exception (HResult=$hres): $($_.Exception.Message)"
-    $invCmd = Get-Prop $_.InvocationInfo 'MyCommand' ''
-    if ($invCmd -and ("$invCmd" -like '*WindowsImage*' -or "$invCmd" -like '*Invoke-DismImageOp*')) {
-        Invoke-DismFailure -Code $hres
-    }
-    Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-        "[ERROR] Unexpected error during repair: $($_.Exception.Message)",
-        "HResult: $hres",
-        "Logs: $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log"
+    Complete-RepairRun -RepairsRan $repairsRan -SfcResult $sfcResult
+} catch {
+    $err = $_
+    Show-RepairNotice -ExitCode 1 -Lines @(
+        "[ERROR] Unexpected error: $($err.Exception.Message)",
+        "Where      : line $($err.InvocationInfo.ScriptLineNumber): $("$($err.InvocationInfo.Line)".Trim())",
+        'The session log lists every step that ran before the error.'
     )
-}
-finally {
-    Clear-RepairProgress
-    Restore-QuickEdit
-    Disable-SleepGuard
+} finally {
     Remove-TempWim
+    Stop-ToolkitActivity -Result $script:RunResult
+    Exit-ToolkitSessionGuards
+    $canWait = $false
+    try { $canWait = $isInteractive -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected } catch { $canWait = $false }
+    if ($canWait) { Wait-ToolkitExitKey -PausedFlagPath ([string]$env:TOOLKIT_PAUSED_FLAG) }
 }

@@ -1,41 +1,47 @@
 @echo off
 setlocal EnableExtensions
-echo [INFO] steps\07_check_wsus_ncsi.cmd - Checks 8 & 9: WSUS Policy & NCSI Probe
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
-echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
+echo [INFO] steps\07_check_wsus_ncsi.cmd - Checks 8-9: WSUS policy and internet access
+echo [INFO] This is a module of modular\windows11_repair.cmd and does nothing on its own.
+echo [INFO] Run modular\windows11_repair.cmd instead.
 echo.
 pause
 exit /b 1
 #===PS1_START===
-$osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
-if ($useLocalMedia) {
-    Write-Log '[Check 8/11] [SKIP] Local USB/ISO mode active (/LimitAccess) - WSUS check skipped.'
-    Write-Log '[Check 9/11] [SKIP] Local USB/ISO mode active (/LimitAccess) - NCSI connectivity check skipped.'
-} else {
-    # Check 8/11: WSUS policy & Servicing RepairContentServerSource override
-    Write-Log '[Check 8/11] Checking WSUS policy redirect (UseWUServer & RepairContentServerSource)...'
-    $au  = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'UseWUServer' -ErrorAction SilentlyContinue
-    $srv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Servicing' -Name 'RepairContentServerSource' -ErrorAction SilentlyContinue
-    $useWu = (Get-Prop $au 'UseWUServer' 0)
-    $rcss  = (Get-Prop $srv 'RepairContentServerSource' 0)
+# Module steps\07_check_wsus_ncsi.cmd of the modular System Repair Toolkit v2.1.0.
+# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
+# scripts/verify_toolkit.mjs fails the build if they drift apart.
+
+function Test-WsusAndInternet {
+    param([bool]$UseLocalMedia)
+    $osLabel = $script:OsFamily
+    if ($UseLocalMedia) {
+        Write-Log '[Check 8/11] [SKIP] Local media in use; WSUS policy does not apply.'
+        Write-Log '[Check 9/11] [SKIP] Local media in use; internet check not needed.'
+        return
+    }
+
+    Write-Log '[Check 8/11] Checking WSUS policy (UseWUServer and RepairContentServerSource)...'
+    $au    = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'UseWUServer' -ErrorAction SilentlyContinue
+    $srv   = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Servicing' -Name 'RepairContentServerSource' -ErrorAction SilentlyContinue
+    $useWu = Get-ToolkitSafeProperty $au 'UseWUServer' 0
+    $rcss  = Get-ToolkitSafeProperty $srv 'RepairContentServerSource' 0
     if ($useWu -eq 1 -and $rcss -eq 2) {
-        Write-Log '  [PASS] WSUS policy (UseWUServer=1) is active, but RepairContentServerSource=2 permits direct Windows Update repair content.'
+        Write-Log '  [PASS] WSUS is configured, and RepairContentServerSource=2 lets DISM download repair content from Windows Update.'
     } elseif ($useWu -eq 1) {
-        Write-Log '  [WARN] WSUS policy (UseWUServer=1) detected without RepairContentServerSource=2; DISM /RestoreHealth may fail with 0x800f081f or 0x800f0954.'
-        $ans = Read-TimedYesNo -Prompt 'Continue despite WSUS policy?' -Label 'WSUS Policy' -TimeoutSeconds 90 -Default 'N'
+        Write-Log '  [WARN] WSUS is configured (UseWUServer=1) without RepairContentServerSource=2. DISM may fail with 0x800F081F or 0x800F0954.'
+        $ans = Read-TimedYesNo -Prompt 'Try the Windows Update repair anyway?' -Label 'WSUS policy' -TimeoutSeconds 90 -Default 'N'
         if ($ans -ne 'Y') {
-            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-                '[STOPPED] Aborted due to WSUS policy redirect (UseWUServer=1).',
-                "Attach matching $osLabel USB/ISO media and re-run, or enable RepairContentServerSource=2 in Group Policy."
+            Show-RepairNotice -ExitCode 2 -Lines @(
+                '[STOPPED] WSUS policy would likely block the repair download.',
+                "Attach matching $osLabel media and run again, or enable the Group Policy 'Specify settings for optional component installation and component repair'."
             )
         }
     } else {
-        Write-Log '  [PASS] No WSUS policy redirect (UseWUServer=1) detected.'
+        Write-Log '  [PASS] No WSUS redirect.'
     }
 
-    # Check 9/11: Dual-endpoint NCSI HTTP connectivity (-UseBasicParsing avoids PS 5.0/5.1 IE engine!)
-    Write-Log '[Check 9/11] Checking Microsoft NCSI connectivity (msftconnecttest.com -> msftncsi.com fallback)...'
-    $ncsiOk = $false
+    Write-Log '[Check 9/11] Checking internet access to Microsoft (NCSI test endpoints)...'
+    $ncsiOk      = $false
     $ncsiMatched = ''
     foreach ($ep in @(
         @{ Uri = 'http://www.msftconnecttest.com/connecttest.txt'; Expect = 'Microsoft Connect Test' },
@@ -43,23 +49,23 @@ if ($useLocalMedia) {
     )) {
         try {
             $resp = Invoke-WebRequest -Uri $ep.Uri -UseBasicParsing -TimeoutSec 5 -ErrorAction Stop
-            if ($resp.StatusCode -eq 200 -and $resp.Content -like "*$($ep.Expect)*") {
-                $ncsiOk = $true
-                $ncsiMatched = "$($ep.Uri) ($($ep.Expect))"
+            if ($resp.StatusCode -eq 200 -and "$($resp.Content)" -like "*$($ep.Expect)*") {
+                $ncsiOk      = $true
+                $ncsiMatched = $ep.Uri
                 break
             }
         } catch {}
     }
-    if (-not $ncsiOk) {
-        Write-Log '  [WARN] Cannot reach Microsoft NCSI endpoints (msftconnecttest.com / msftncsi.com - offline or captive portal).'
-        $ans = Read-TimedYesNo -Prompt 'Continue without verified Microsoft connectivity?' -Label 'NCSI Connectivity' -TimeoutSeconds 90 -Default 'N'
-        if ($ans -ne 'Y') {
-            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-                '[STOPPED] Aborted due to no connectivity to Microsoft servers.',
-                "Verify internet/firewall access or attach matching $osLabel USB/ISO media."
-            )
-        }
-    } else {
-        Write-Log "  [PASS] Microsoft NCSI connectivity verified via $ncsiMatched."
+    if ($ncsiOk) {
+        Write-Log "  [PASS] Reached $ncsiMatched."
+        return
+    }
+    Write-Log '  [WARN] Could not reach the Microsoft test endpoints (offline, proxy, or captive portal).'
+    $ans = Read-TimedYesNo -Prompt 'Continue without confirmed internet access?' -Label 'Internet access' -TimeoutSeconds 90 -Default 'N'
+    if ($ans -ne 'Y') {
+        Show-RepairNotice -ExitCode 2 -Lines @(
+            '[STOPPED] No confirmed connection to Microsoft.',
+            "Check internet, proxy and firewall access, or attach matching $osLabel media and run again."
+        )
     }
 }

@@ -1,42 +1,68 @@
 @echo off
 setlocal EnableExtensions
-echo [INFO] steps\11_sfc_finalize.cmd - Step 4: SFC /scannow & Final Restart
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
-echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
+echo [INFO] steps\11_sfc_finalize.cmd - Step 7: SFC scan, summary and restart offer
+echo [INFO] This is a module of modular\windows11_repair.cmd and does nothing on its own.
+echo [INFO] Run modular\windows11_repair.cmd instead.
 echo.
 pause
 exit /b 1
 #===PS1_START===
-Update-RepairProgress -Stage 'Waiting for Step 4/4' -Operation '30s skippable wait before sfc /scannow (press Enter to skip)' -Percent 85
-Wait-SkippableSeconds -Seconds 30 -NextStepLabel 'Step 4/4 (sfc /scannow)'
+# Module steps\11_sfc_finalize.cmd of the modular System Repair Toolkit v2.1.0.
+# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
+# scripts/verify_toolkit.mjs fails the build if they drift apart.
 
-Update-RepairProgress -Stage 'Step 4/4: System File Checker' -Operation 'Running sfc.exe /scannow on protected system files' -Percent 90
-Write-Log '[Step 4/4] Running System File Checker (sfc.exe /scannow)...'
-& "$env:SystemRoot\System32\sfc.exe" /scannow
-$sfcErr = $LASTEXITCODE
-Write-Log "[Result] sfc.exe exited with code $sfcErr."
+function Invoke-SfcScan {
+    Wait-SkippableSeconds -Seconds 10 -NextStepLabel 'System File Checker'
+    Start-RepairStage -Index 7 -Name 'System File Checker (sfc /scannow)'
+    $sfc = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\sfc.exe" -Arguments '/scannow' -Activity 'sfc /scannow'
+    $joined = ($sfc.Lines -join "`n")
+    $problem = $false
+    if ($joined -match 'did not find any integrity violations') {
+        $outcome = 'No integrity violations'
+    } elseif ($joined -match 'successfully repaired') {
+        $outcome = 'Damaged files found and repaired'
+    } elseif ($joined -match 'unable to fix some') {
+        $outcome = 'Damaged files found; some could not be repaired'
+        $problem = $true
+    } elseif ($joined -match 'could not perform the requested operation') {
+        $outcome = 'SFC could not run the scan'
+        $problem = $true
+    } elseif ($sfc.ExitCode -eq 0) {
+        $outcome = 'Finished (details in CBS.log)'
+    } else {
+        $outcome = "Finished with exit code $($sfc.ExitCode) (details in CBS.log)"
+        $problem = $true
+    }
+    Complete-RepairStage -Result $outcome
 
-$cbsLog = "$env:SystemRoot\Logs\CBS\CBS.log"
-if (Test-Path -LiteralPath $cbsLog) {
-    Write-Log '[Info] Extracting recent [SR] entries from CBS.log to session log...'
-    Select-String -LiteralPath $cbsLog -Pattern '\[SR\]' -ErrorAction SilentlyContinue |
-        Select-Object -Last 15 | ForEach-Object { Write-LogOnly "  [CBS-SR] $($_.Line)" }
+    $cbsLog = "$env:SystemRoot\Logs\CBS\CBS.log"
+    if (Test-Path -LiteralPath $cbsLog) {
+        Write-LogOnly '[Info] Last 15 [SR] lines from CBS.log:'
+        Select-String -LiteralPath $cbsLog -Pattern '\[SR\]' -ErrorAction SilentlyContinue |
+            Select-Object -Last 15 | ForEach-Object { Write-LogOnly "  [CBS-SR] $($_.Line)" }
+    }
+    return [PSCustomObject]@{ Outcome = $outcome; Problem = $problem }
 }
 
-Update-RepairProgress -Stage 'Complete' -Operation 'Repair sequence finished' -Percent 100
-Write-Log 'Repair sequence complete.'
-$reb = Read-TimedYesNo -Prompt 'Do you want to restart your PC in 2 minutes? (closes open apps)' -Label 'Final Restart' -TimeoutSeconds 60 -Default 'N'
-if ($reb -eq 'Y') { Invoke-ScheduledReboot }
-
-if ($sfcErr -ne 0) {
-    $osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
-    Show-RepairNotice -IsElevated -ExitCode $sfcErr -Lines @(
-        "[WARNING] System File Checker (sfc /scannow) exited with code $sfcErr.",
-        'Meaning: Unrepairable corrupt files found OR Windows Resource Protection could not complete.',
-        "Step 1: Filter CBS.log for [SR] entries in $env:SystemRoot\Logs\CBS\CBS.log.",
-        "Step 2: If corruption persists, re-run with matching $osLabel USB/ISO media or perform an in-place repair upgrade."
+function Complete-RepairRun {
+    param(
+        [bool]$RepairsRan,
+        $SfcResult = $null
     )
+    Write-RepairSummary
+    if ($script:RestartRequired) {
+        [void](Request-Restart -Reason 'Windows needs a restart to finish the repair')
+    } elseif ($RepairsRan) {
+        [void](Request-Restart -Reason 'A restart is recommended after repairs')
+    }
+    if ($null -ne $SfcResult -and $SfcResult.Problem) {
+        Show-RepairNotice -ExitCode 4 -Lines @(
+            "[WARNING] System File Checker: $($SfcResult.Outcome).",
+            "Step 1: Review the [SR] lines in $env:SystemRoot\Logs\CBS\CBS.log (the last 15 are in the session log).",
+            "Step 2: Restart, run this script again, and if files still cannot be repaired use matching $($script:OsFamily) media or an in-place repair upgrade."
+        )
+    }
+    Write-Log '[DONE] Repair run finished.'
+    $script:RunResult = 'Completed'
+    $global:TOOLKIT_EXIT_CODE = 0
 }
-
-if ($script:SessionLog) { Write-Log "[INFO] Full session log saved to: $($script:SessionLog)" }
-exit 0

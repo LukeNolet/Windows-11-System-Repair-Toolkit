@@ -1,22 +1,23 @@
 @echo off
 setlocal EnableExtensions
-echo [INFO] steps\06_check_services.cmd - Check 7: Windows Servicing Services
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
-echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
+echo [INFO] steps\06_check_services.cmd - Check 7: servicing services
+echo [INFO] This is a module of modular\windows11_repair.cmd and does nothing on its own.
+echo [INFO] Run modular\windows11_repair.cmd instead.
 echo.
 pause
 exit /b 1
 #===PS1_START===
-# ------------------------------------------------------------------------
-# TIER 3: SERVICING SERVICES & ONLINE-ONLY CHECKS
-# ------------------------------------------------------------------------
+# Module steps\06_check_services.cmd of the modular System Repair Toolkit v2.1.0.
+# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
+# scripts/verify_toolkit.mjs fails the build if they drift apart.
+
 function Get-ServiceStartTypeCompat {
     param($ServiceObj, [Parameter(Mandatory)][string]$ServiceName)
-    $st = Get-Prop $ServiceObj 'StartType' ''
+    $st = Get-ToolkitSafeProperty $ServiceObj 'StartType' ''
     if ("$st" -ne '') { return "$st" }
-    # Fallback for Windows 10 1507 / .NET Framework 4.6.0 (ServiceController.StartType added in .NET 4.6.1)
-    $regSvc = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName" -Name 'Start' -ErrorAction SilentlyContinue
-    $startVal = Get-Prop $regSvc 'Start' $null
+    # Windows 10 1507 ships .NET Framework 4.6.0; ServiceController.StartType arrived in 4.6.1.
+    $regSvc   = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$ServiceName" -Name 'Start' -ErrorAction SilentlyContinue
+    $startVal = Get-ToolkitSafeProperty $regSvc 'Start' $null
     if ($null -ne $startVal) {
         switch ([int]$startVal) {
             0 { return 'Boot' }
@@ -26,52 +27,43 @@ function Get-ServiceStartTypeCompat {
             4 { return 'Disabled' }
         }
     }
-    $cimSvc = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
-    $cimMode = "$(Get-Prop $cimSvc 'StartMode' '')"
+    $cimSvc  = Get-CimInstance -ClassName Win32_Service -Filter "Name='$ServiceName'" -ErrorAction SilentlyContinue
+    $cimMode = "$(Get-ToolkitSafeProperty $cimSvc 'StartMode' '')"
     if ($cimMode) { return $cimMode }
     return 'Missing'
 }
 
-$osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
-Update-RepairProgress -Stage 'Tier 3: Services & Connectivity' -Operation 'Checking servicing services, WSUS policy, and NCSI' -Percent 25
-Write-Log '[Check 7/11] Checking required Windows servicing services (Get-Service + Registry/CIM fallback)...'
-foreach ($svcName in @('TrustedInstaller','CryptSvc')) {
-    $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
-    $st  = Get-ServiceStartTypeCompat -ServiceObj $svc -ServiceName $svcName
-    $ss  = Get-Prop $svc 'Status' 'Missing'
-    Write-Log "  [$svcName] StartType=$st Status=$ss"
-    if (-not $svc -or $st -eq 'Disabled') {
-        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-            "[ERROR] Required servicing service '$svcName' is DISABLED or missing.",
-            "Enable '$svcName' in services.msc before running repairs."
-        )
-    }
-}
-
-if ($useLocalMedia) {
-    Write-Log '  [PASS] Core local servicing services enabled.'
-} else {
-    foreach ($svcName in @('wuauserv','BITS')) {
+function Test-ServicingServices {
+    param([bool]$UseLocalMedia)
+    $osLabel = $script:OsFamily
+    Write-Log '[Check 7/11] Checking the servicing services...'
+    $svcNames = @('TrustedInstaller', 'CryptSvc')
+    if (-not $UseLocalMedia) { $svcNames += @('wuauserv', 'BITS') }
+    foreach ($svcName in $svcNames) {
         $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
         $st  = Get-ServiceStartTypeCompat -ServiceObj $svc -ServiceName $svcName
-        $ss  = Get-Prop $svc 'Status' 'Missing'
+        $ss  = Get-ToolkitSafeProperty $svc 'Status' 'Missing'
         Write-Log "  [$svcName] StartType=$st Status=$ss"
         if (-not $svc -or $st -eq 'Disabled') {
-            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-                "[ERROR] Required online servicing service '$svcName' is DISABLED.",
-                "Enable '$svcName' in services.msc or attach matching $osLabel USB/ISO media."
+            Show-RepairNotice -ExitCode 2 -Lines @(
+                "[STOPPED] The service '$svcName' is disabled or missing.",
+                "Set '$svcName' back to its default start type in services.msc, or attach matching $osLabel media.",
+                'Then run this script again.'
             )
         }
     }
-    $wu = Get-Service -Name 'wuauserv'
-    if ($wu.Status -ne 'Running') {
-        Write-Log '  [INFO] Starting wuauserv...'
+    if ($UseLocalMedia) {
+        Write-Log '  [PASS] Servicing services are enabled.'
+        return
+    }
+    if ((Get-Service -Name 'wuauserv').Status -ne 'Running') {
+        Write-Log '  [INFO] Starting the Windows Update service (wuauserv)...'
         try { Start-Service -Name 'wuauserv' -ErrorAction Stop } catch {
-            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-                '[ERROR] Failed to start Windows Update service (wuauserv).',
-                "Check Event Viewer or attach matching $osLabel USB/ISO media for offline repair."
+            Show-RepairNotice -ExitCode 2 -Lines @(
+                '[STOPPED] The Windows Update service (wuauserv) would not start.',
+                "Check Event Viewer (System log), or attach matching $osLabel media and run again."
             )
         }
     }
-    Write-Log '  [PASS] Online servicing services enabled and wuauserv is Running.'
+    Write-Log '  [PASS] Servicing services are enabled and Windows Update is running.'
 }

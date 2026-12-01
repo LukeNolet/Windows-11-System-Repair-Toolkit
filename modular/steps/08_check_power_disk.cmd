@@ -1,62 +1,62 @@
 @echo off
 setlocal EnableExtensions
-echo [INFO] steps\08_check_power_disk.cmd - Checks 10 & 11: AC Power & Disk Space
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
-echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
+echo [INFO] steps\08_check_power_disk.cmd - Checks 10-11: power source and free disk space
+echo [INFO] This is a module of modular\windows11_repair.cmd and does nothing on its own.
+echo [INFO] Run modular\windows11_repair.cmd instead.
 echo.
 pause
 exit /b 1
 #===PS1_START===
-# ------------------------------------------------------------------------
-# TIER 4: POWER SOURCE & FREE DISK SPACE
-# ------------------------------------------------------------------------
-Update-RepairProgress -Stage 'Tier 4: Power & Disk Space' -Operation 'Checking AC power and system drive free space' -Percent 35
-Write-Log '[Check 10/11] Checking power source (Get-CimInstance Win32_Battery)...'
-$bats = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)
-$onBattery = $false
-$batStates = @($bats | ForEach-Object { Get-Prop $_ 'BatteryStatus' $null } | Where-Object { $null -ne $_ })
-$hasAcOrCharging = [bool]($batStates | Where-Object { $_ -in @(2,6,7,8,9) })
-$hasDischarging  = [bool]($batStates | Where-Object { $_ -in @(1,4,5) })
-if ($batStates.Count -gt 0 -and -not $hasAcOrCharging -and $hasDischarging) {
-    $onBattery = $true
-    Write-Log "  [WARN] System is running on battery power (BatteryStatus: $($batStates -join ','))."
-    $ans = Read-TimedYesNo -Prompt 'Continue on battery power anyway?' -Label 'Battery Power' -TimeoutSeconds 90 -Default 'N'
-    if ($ans -ne 'Y') {
-        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-            '[STOPPED] Aborted because device is running on battery power.',
-            'Connect AC power and re-run.'
+# Module steps\08_check_power_disk.cmd of the modular System Repair Toolkit v2.1.0.
+# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
+# scripts/verify_toolkit.mjs fails the build if they drift apart.
+
+function Test-PowerAndDisk {
+    Write-Log '[Check 10/11] Checking the power source...'
+    $power = Get-ToolkitPowerSource
+    Write-LogOnly "  [Power] $($power.State) via $($power.Source): $($power.Detail)"
+    if ($power.State -eq 'OnBattery') {
+        $chargeText = if ($power.ChargePercent -ge 0) { " ($($power.ChargePercent)% charged)" } else { '' }
+        Write-Log "  [WARN] Running on battery$chargeText."
+        $ok = Confirm-RiskyStep -Word 'CONTINUE' -Prompt 'Run the repair on battery power?' -Details @(
+            'If the battery runs out while DISM or SFC is writing system files, Windows can be left damaged.',
+            'Safer: plug in the charger first.'
+        )
+        if (-not $ok) {
+            Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] The PC is on battery power.', 'Plug in the charger and run the script again.')
+        }
+    } elseif ($power.State -eq 'Unknown') {
+        Write-Log "  [WARN] Power source unknown: $($power.Detail) Keep the PC plugged in during the repair."
+    } else {
+        Write-Log "  [PASS] $($power.Detail)"
+    }
+
+    Write-Log "[Check 11/11] Checking free space on $env:SystemDrive (5 GB minimum)..."
+    $driveLtr = $env:SystemDrive.Substring(0,1)
+    $freeGb   = [int][Math]::Floor((Get-PSDrive -Name $driveLtr -PSProvider FileSystem).Free / 1GB)
+    if ($freeGb -ge 5) {
+        Write-Log "  [PASS] $freeGb GB free on $env:SystemDrive."
+        return
+    }
+
+    Write-Log "  [WARN] Only $freeGb GB free on $env:SystemDrive."
+    $ok = Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Run DISM component store cleanup to free space?' -Details @(
+        'Cleanup (StartComponentCleanup) permanently removes superseded update files.',
+        'Updates installed before the cleanup can no longer be uninstalled.'
+    )
+    if ($ok) {
+        [void](Invoke-DismImageOp -Operation 'AnalyzeComponentStore')
+        $cln = Invoke-DismImageOp -Operation 'StartComponentCleanup'
+        if ($cln.RestartNeeded) { Write-Log '  [INFO] Windows wants a restart to finish the cleanup; it is offered at the end.' }
+        $freeGb = [int][Math]::Floor((Get-PSDrive -Name $driveLtr -PSProvider FileSystem).Free / 1GB)
+        Write-Log "  [INFO] $freeGb GB free on $env:SystemDrive after cleanup."
+        if ($freeGb -ge 5) { return }
+    }
+    $cont = Read-TimedYesNo -Prompt "Continue with only $freeGb GB free?" -Label 'Low disk space' -TimeoutSeconds 90 -Default 'N'
+    if ($cont -ne 'Y') {
+        Show-RepairNotice -ExitCode 2 -Lines @(
+            "[STOPPED] Only $freeGb GB free on $env:SystemDrive.",
+            "Free at least 5 GB on $env:SystemDrive and run the script again."
         )
     }
-} else {
-    Write-Log '  [PASS] AC power connected or desktop system.'
-}
-
-Write-Log "[Check 11/11] Checking free disk space on $env:SystemDrive (minimum 5 GB recommended)..."
-$driveLtr = $env:SystemDrive.Substring(0,1)
-$freeGb   = [int][Math]::Floor((Get-PSDrive -Name $driveLtr -PSProvider FileSystem).Free / 1GB)
-if ($freeGb -lt 5) {
-    Write-Log "  [WARN] Low disk space on $env:SystemDrive ($freeGb GB free)."
-    $ans = Read-TimedYesNo -Prompt 'Run DISM component store analysis and cleanup now and continue?' -Label 'Low-Disk Cleanup' -TimeoutSeconds 90 -Default 'N'
-    if ($ans -eq 'Y') {
-        Write-Log '  [Running] dism.exe /Online /Cleanup-Image /AnalyzeComponentStore'
-        & "$env:SystemRoot\System32\dism.exe" /Online /Cleanup-Image /AnalyzeComponentStore
-        if ($LASTEXITCODE -ne 0) { Invoke-DismFailure -Code $LASTEXITCODE }
-        Write-Log '  [Running] Invoke-DismImageOp -Operation StartComponentCleanup'
-        $cln = Invoke-DismImageOp -Operation 'StartComponentCleanup'
-        if ($cln.RestartNeeded) { Invoke-ScheduledReboot }
-        $freeGb = [int][Math]::Floor((Get-PSDrive -Name $driveLtr -PSProvider FileSystem).Free / 1GB)
-        Write-Log "  [PASS] Cleanup complete. Free space on $env:SystemDrive is now $freeGb GB."
-    } elseif ($ans -eq 'N') {
-        $cont = Read-TimedYesNo -Prompt 'Continue with DISM/SFC without running cleanup?' -Label 'Low-Disk Continue' -TimeoutSeconds 90 -Default 'N'
-        if ($cont -ne 'Y') {
-            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-                "[STOPPED] Aborted due to low disk space ($freeGb GB free on $env:SystemDrive).",
-                "Free up at least 5 GB on $env:SystemDrive and re-run."
-            )
-        }
-    } else {
-        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[STOPPED] Cancelled during low disk space check.')
-    }
-} else {
-    Write-Log "  [PASS] Free disk space on $env:SystemDrive is $freeGb GB (>= 5 GB threshold)."
 }
