@@ -38,7 +38,7 @@ export default function SimulatorView() {
   const allLogs = useMemo(() => {
     const lines: string[] = [
       '============================================================================',
-      `  Windows 10 & Windows 11 System Repair Script v2.0.0 (${result.recommendedStandalone})`,
+      `  Windows 10 & Windows 11 System Repair Toolkit v2.1.0 (${result.recommendedStandalone})`,
       '============================================================================',
     ];
     for (const step of result.steps) {

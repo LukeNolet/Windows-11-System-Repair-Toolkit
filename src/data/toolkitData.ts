@@ -8,7 +8,7 @@ export interface DismErrorEntry {
   severity: 'source' | 'store' | 'system' | 'access';
 }
 
-// Verbatim HRESULT catalog from modular/lib/dism_errors.cmd (v2.0.0 OS-aware)
+// HRESULT catalog matching Invoke-DismFailure in modular/lib/dism_errors.cmd (v2.1.0)
 export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
   {
     codes: ['-2146498529'],
@@ -31,7 +31,7 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
   {
     codes: ['-2146498297'],
     hex: '0x800f0907',
-    symbol: 'CBS_E_GROUPPOLICY_DISALLOWED',
+    symbol: 'No documented symbolic name',
     cause: 'Group Policy blocked DISM from downloading repair files from Windows Update.',
     nextStep1: 'Attach matching Windows 10/11 USB/ISO media and re-run in Local mode.',
     nextStep2: 'Inspect HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\WindowsUpdate\\AU (UseWUServer).',
@@ -40,7 +40,7 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
   {
     codes: ['-2146498220'],
     hex: '0x800f0954',
-    symbol: 'WSUS_REPAIR_SOURCE_BLOCKED',
+    symbol: 'No documented symbolic name',
     cause: 'WSUS (UseWUServer=1) is active and lacks optional component / image repair payload files.',
     nextStep1: 'Attach matching Windows 10/11 USB/ISO media and re-run in Local mode (/LimitAccess).',
     nextStep2: 'Or enable Group Policy "Specify settings for optional component installation and component repair" (RepairContentServerSource=2).',
@@ -49,7 +49,7 @@ export const DISM_ERROR_CATALOG: DismErrorEntry[] = [
   {
     codes: ['-2146498283'],
     hex: '0x800f0915',
-    symbol: 'CBS_E_REPAIR_FAILED',
+    symbol: 'No documented symbolic name',
     cause: 'DISM could not locate valid repair content for severe component store corruption.',
     nextStep1: 'Attach matching Windows 10/11 USB/ISO media (same build/patch level) and re-run.',
     nextStep2: 'Win 11 22H2+ (build >= 22621): Settings -> System -> Recovery -> Fix problems using Windows Update. Older Win 10/11: run an in-place repair upgrade.',
@@ -156,82 +156,100 @@ export interface PromptTimeoutRule {
 
 export const PROMPT_TIMEOUT_RULES: PromptTimeoutRule[] = [
   {
-    prompt: 'Host Check: Windows Terminal',
-    timeout: 'Auto',
-    defaultChoice: 'Auto-Launch',
-    behavior: 'Auto-launches inside wt.exe (/c call) with preserved elevation & CLI flags when installed; pass /NoWT or /NonInteractive to stay in conhost.exe',
-  },
-  {
-    prompt: 'Check 1: UAC Elevation',
-    timeout: '90s',
-    defaultChoice: 'No',
-    behavior: 'Stops via Show-RepairNotice; Y relaunches via Start-Process -Verb RunAs',
-  },
-  {
-    prompt: 'Check 1b: User-Writable Dir',
-    timeout: '90s',
-    defaultChoice: 'No',
-    behavior: 'Stops via Show-RepairNotice; Y proceeds with logs forced to %SystemRoot%\\Logs',
-  },
-  {
-    prompt: 'Check 3: Active TiWorker.exe',
-    timeout: '90s',
-    defaultChoice: 'No',
-    behavior: 'Stops via Show-RepairNotice to avoid Windows Update / CBS lock contention',
-  },
-  {
-    prompt: 'Check 4: NTFS Dirty Bit',
-    timeout: '120s',
-    defaultChoice: 'No',
-    behavior: 'Stops via Show-RepairNotice recommending chkdsk %SystemDrive% /f',
-  },
-  {
-    prompt: 'Check 4: Dirty Bit Unverified (null CIM)',
-    timeout: '90s',
-    defaultChoice: 'No',
-    behavior: 'Stops via Show-RepairNotice when Win32_Volume.DirtyBitSet returns null',
-  },
-  {
-    prompt: 'Check 5: Pending Reboot',
-    timeout: '30s',
-    defaultChoice: 'Yes',
-    behavior: 'Schedules 2-minute reboot (with BitLocker CIM/manage-bde fallback); Escape cancels cleanly',
-  },
-  {
-    prompt: 'Check 6: Local USB/ISO Media',
-    timeout: '90s',
-    defaultChoice: 'No',
-    behavior: 'Uses Online Windows Update; Y configures offline /Source + /LimitAccess',
-  },
-  {
-    prompt: 'Check 6: Media Image Index',
-    timeout: '90s',
-    defaultChoice: 'Auto-Match',
-    behavior: 'Read-TimedIndex validates against Get-WindowsImageCompat indices (supports 15+ Win 10/11/LTSC editions)',
-  },
-  {
-    prompt: 'Checks 8, 9, 10, 11',
-    timeout: '90s',
-    defaultChoice: 'No',
-    behavior: 'Aborts safely via Show-RepairNotice (Check 8 passes if RepairContentServerSource=2; Check 9 probes dual NCSI endpoints)',
-  },
-  {
-    prompt: 'Post-ScanHealth (Healthy)',
-    timeout: '90s',
-    defaultChoice: 'No',
-    behavior: 'Skips RestoreHealth & sfc /scannow (exit 0); Y runs both anyway',
-  },
-  {
-    prompt: 'Inter-Step Waits (3x)',
-    timeout: '30s',
-    defaultChoice: 'Proceed',
-    behavior: 'Wait-SkippableSeconds 30; press Enter or any key to proceed immediately',
-  },
-  {
-    prompt: 'Final Restart Prompt',
+    prompt: 'Launcher: UAC elevation',
     timeout: '60s',
     defaultChoice: 'No',
-    behavior: 'Exits 0 if clean, or opens Show-RepairNotice if sfc /scannow returned non-zero',
+    behavior: 'The shared launcher asks before elevating (TOOL_UAC_DEFAULT=N because the toolkit changes the system); /NonInteractive exits 1 instead of asking',
+  },
+  {
+    prompt: 'Launcher: Windows Terminal',
+    timeout: 'None',
+    defaultChoice: 'Open in Windows Terminal',
+    behavior: 'Reopens in wt.exe when it is installed; /NoWT or /NonInteractive stays in the current console',
+  },
+  {
+    prompt: 'Check 1b: user-writable launch folder',
+    timeout: '90s',
+    defaultChoice: 'No',
+    behavior: 'Stops with exit 2; Y continues and writes logs to %SystemRoot%\\Logs',
+  },
+  {
+    prompt: 'Check 3: TiWorker.exe busy',
+    timeout: '300s',
+    defaultChoice: 'Stop',
+    behavior: 'Type CONTINUE to run while Windows servicing is busy; anything else stops with exit 2',
+  },
+  {
+    prompt: 'Check 4: NTFS dirty bit set',
+    timeout: '300s',
+    defaultChoice: 'Stop',
+    behavior: 'Type CONTINUE to service a volume that needs chkdsk; anything else stops with exit 2',
+  },
+  {
+    prompt: 'Check 4: dirty bit unknown',
+    timeout: '90s',
+    defaultChoice: 'No',
+    behavior: 'Stops with exit 2 when Win32_Volume.DirtyBitSet returns nothing',
+  },
+  {
+    prompt: 'Check 5: pending restart',
+    timeout: '300s, then 60s',
+    defaultChoice: 'No restart, then stop',
+    behavior: 'Type RESTART to schedule shutdown /r /t 120 (BitLocker PIN warning first); otherwise a Y/N prompt (default No) decides whether to continue',
+  },
+  {
+    prompt: 'Check 6: local USB or ISO media',
+    timeout: '90s',
+    defaultChoice: 'No',
+    behavior: 'No uses Windows Update; Y uses /Source with /LimitAccess; Esc stops with exit 2',
+  },
+  {
+    prompt: 'Check 6: image index',
+    timeout: '90s',
+    defaultChoice: 'Matched edition',
+    behavior: 'Read-TimedIndex accepts only indexes listed by dism /Get-WimInfo',
+  },
+  {
+    prompt: 'Check 6: media does not match',
+    timeout: '300s',
+    defaultChoice: 'Stop',
+    behavior: 'Type CONTINUE to repair from media of another build or edition; anything else stops with exit 2',
+  },
+  {
+    prompt: 'Checks 8, 9, 11: WSUS, internet, low space',
+    timeout: '90s',
+    defaultChoice: 'No',
+    behavior: 'Stops with exit 2 (Check 8 passes when RepairContentServerSource=2)',
+  },
+  {
+    prompt: 'Check 10: on battery',
+    timeout: '300s',
+    defaultChoice: 'Stop',
+    behavior: 'Type CONTINUE to repair on battery power; anything else stops with exit 2',
+  },
+  {
+    prompt: 'Check 11: component cleanup',
+    timeout: '300s',
+    defaultChoice: 'Skip',
+    behavior: 'Type REPAIR to run DISM StartComponentCleanup (superseded updates can no longer be removed)',
+  },
+  {
+    prompt: 'After ScanHealth: repair',
+    timeout: '300s',
+    defaultChoice: 'Stop (or finish when healthy)',
+    behavior: 'Type REPAIR to run RestoreHealth and sfc /scannow; unattended runs need TOOLKIT_CONFIRM=REPAIR',
+  },
+  {
+    prompt: 'Waits between DISM and SFC steps',
+    timeout: '10s',
+    defaultChoice: 'Continue',
+    behavior: 'Press any key to start the next step at once',
+  },
+  {
+    prompt: 'Final restart',
+    timeout: '300s',
+    defaultChoice: 'No restart',
+    behavior: 'Type RESTART to schedule shutdown /r /t 120; exit 4 when SFC could not repair every file',
   },
 ];
 
@@ -443,9 +461,8 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
   const isBusinessEdition = cfg.edition === 'Enterprise' || cfg.edition === 'EnterpriseS';
 
   const finalizeGuardsLog = [
-    '[FINALLY] Clear-RepairProgress (OSC 9;4;0 cleared)',
-    '[FINALLY] Restore-QuickEdit (Win32 SetConsoleMode restored)',
-    '[FINALLY] Disable-SleepGuard (SetThreadExecutionState 0x80000000)',
+    '[FINALLY] Stop-ToolkitActivity (status line, window title and taskbar progress cleared)',
+    '[FINALLY] Exit-ToolkitSessionGuards (QuickEdit and sleep settings restored, output replayed)',
     cfg.localMedia === 'split-swm'
       ? '[FINALLY] Remove-TempWim (%SystemRoot%\\Temp\\dism_usb_source.wim deleted)'
       : '[FINALLY] Remove-TempWim (no temporary split WIM present)',
@@ -457,7 +474,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     tier: 'Host & Guards',
     label: `Bootstrap, QuickEdit Anti-Pause & Terminal Host (${recommendedStandalone})`,
     statusBadge: cfg.hostTerminal === 'conhost' ? 'Conhost Fallback' : 'WT Auto-Launch',
-    moduleFile: 'modular/lib/quickedit_guard.cmd + terminal_host.cmd',
+    moduleFile: 'modular/windows11_repair.cmd + lib/components (shared launcher and session guards)',
     status: cfg.hostTerminal === 'wt' ? 'pass' : 'warn',
     percent: 5,
     oscState: cfg.hostTerminal === 'wt' ? 'normal' : 'paused',
@@ -583,7 +600,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       logs: [...noticeLines, ...finalizeGuardsLog],
     });
     return {
-      exitCode: 1,
+      exitCode: 2,
       outcomeLabel: cfg.winPeOrSafeMode ? 'Blocked at Check 2 (WinPE / Safe Mode)' : 'Blocked at Check 3 (Active TiWorker Lock)',
       outcomeKind: 'blocked',
       finalTitle: `[BLOCKED] ${osFamily} System Repair`,
@@ -629,7 +646,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       logs: [...noticeLines, ...finalizeGuardsLog],
     });
     return {
-      exitCode: 1,
+      exitCode: 2,
       outcomeLabel: 'Blocked at Check 4 (NTFS DirtyBitSet)',
       outcomeKind: 'blocked',
       finalTitle: `[BLOCKED] ${osFamily} System Repair`,
@@ -647,7 +664,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
   if (cfg.pendingReboot) {
     const noticeLines = [
       '[REBOOT] Check 5: Pending Reboot detected (CBS RebootPending / PendingFileRenameOperations).',
-      'Prompt: Schedule 2-minute reboot now? [30s Default: Yes]',
+      'Prompt: type RESTART to restart in 2 minutes (no restart unless the word is typed)',
       cfg.bitLockerPin
         ? `[WARN] BitLocker pre-boot PIN detected via ${bitLockerMethod} — enter PIN at reboot.`
         : `[INFO] BitLocker pre-boot PIN check (${bitLockerMethod}): no blocking PIN detected.`,
@@ -662,11 +679,11 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       status: 'warn',
       percent: 28,
       oscState: 'paused',
-      detail: 'Pending reboot detected -> 30s prompt defaults Yes -> schedules shutdown /r /t 120.',
+      detail: 'Pending restart detected -> operator typed RESTART -> shutdown /r /t 120 scheduled; the run stops with exit 2.',
       logs: [...noticeLines, ...finalizeGuardsLog],
     });
     return {
-      exitCode: 3010,
+      exitCode: 2,
       outcomeLabel: 'Reboot Scheduled at Check 5 (Pending Reboot)',
       outcomeKind: 'reboot',
       finalTitle: `[REBOOT SCHEDULED] ${osFamily} System Repair`,
@@ -886,7 +903,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
         logs: [...noticeLines, ...finalizeGuardsLog],
       });
       return {
-        exitCode: 1,
+        exitCode: 2,
         outcomeLabel: wsusBlocked ? 'Blocked at Check 8 (WSUS Policy)' : 'Blocked at Check 9 (NCSI Offline)',
         outcomeKind: 'blocked',
         finalTitle: `[BLOCKED] ${osFamily} System Repair`,
@@ -945,7 +962,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       logs: [...noticeLines, ...finalizeGuardsLog],
     });
     return {
-      exitCode: 1,
+      exitCode: 2,
       outcomeLabel: !cfg.acPowerConnected ? 'Blocked at Check 10 (On Battery)' : 'Blocked at Check 11 (Low Disk Space)',
       outcomeKind: 'blocked',
       finalTitle: `[BLOCKED] ${osFamily} System Repair`,
@@ -971,14 +988,14 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
     ],
   });
 
-  // Repair Pipeline: Steps 1-2 (CheckHealth -> 30s -> ScanHealth -> Conditional Gate)
+  // Repair Pipeline: Steps 1-2 (CheckHealth -> 10s -> ScanHealth -> Conditional Gate)
   const healthySkip = cfg.imageHealthState === 'Healthy' && !cfg.forceRestoreWhenHealthy;
-  const dismEngine = isWin10Rtm ? 'dism.exe fallback (or Dism cmdlet)' : 'Repair-WindowsImage (dism.exe fallback ready)';
+  const dismEngine = 'dism.exe /English (live percent on the status line)';
 
   steps.push({
     id: 'pipe-health-scan',
     tier: 'Repair Pipeline',
-    label: 'Steps 1-2: CheckHealth -> 30s Wait -> ScanHealth',
+    label: 'Steps 1-2: CheckHealth -> 10s wait -> ScanHealth',
     statusBadge:
       cfg.imageHealthState === 'Repairable'
         ? 'Corruption Detected — Repairing'
@@ -997,7 +1014,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
         : `ImageHealthState = Repairable (${dismEngine}) -> corruption detected (expected warning); proceeding to Step 3 RestoreHealth.`,
     logs: [
       `[STEP 1/4] Invoke-DismImageOp -Operation CheckHealth (Engine=${dismEngine})`,
-      '[WAIT] Wait-SkippableSeconds 30 (press Enter to skip)',
+      '[WAIT] Wait-SkippableSeconds 10 (press any key to skip)',
       `[STEP 2/4] Invoke-DismImageOp -Operation ScanHealth -> ImageHealthState: ${cfg.imageHealthState}`,
       ...(healthySkip
         ? [
@@ -1043,15 +1060,15 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       oscState: 'paused',
       detail: `RestoreHealth completed with Code 3010; BitLocker PIN checked (${bitLockerMethod}) & 120s reboot scheduled.`,
       logs: [
-        '[WAIT] Wait-SkippableSeconds 30',
+        '[WAIT] Wait-SkippableSeconds 10',
         `[STEP 3/4] Invoke-DismImageOp -Operation RestoreHealth ${useLocalMedia ? '-Source <LocalMedia> -LimitAccess' : '(Windows Update)'}`,
         ...noticeLines,
         ...finalizeGuardsLog,
       ],
     });
     return {
-      exitCode: 3010,
-      outcomeLabel: 'Reboot Scheduled (DISM Code 3010)',
+      exitCode: 0,
+      outcomeLabel: 'Repaired, restart needed (DISM code 3010, restart after typing RESTART)',
       outcomeKind: 'reboot',
       finalTitle: `[REBOOT 120s] ${osFamily} System Repair`,
       useLocalMedia,
@@ -1081,7 +1098,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       oscState: 'error',
       detail: `Invoke-DismFailure decoded ${errEntry.hex} (${errEntry.symbol}) for ${osFamily} and launched non-elevated Show-RepairNotice cascade.`,
       logs: [
-        '[WAIT] Wait-SkippableSeconds 30',
+        '[WAIT] Wait-SkippableSeconds 10',
         `[STEP 3/4] Invoke-DismImageOp -Operation RestoreHealth ${useLocalMedia ? '-Source <LocalMedia> -LimitAccess' : '(Windows Update)'}`,
         '[LOG] Tailing last 20 lines of C:\\Windows\\Logs\\DISM\\dism.log',
         ...noticeLines,
@@ -1089,7 +1106,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       ],
     });
     return {
-      exitCode: Number(errEntry.codes[0]),
+      exitCode: 3,
       outcomeLabel: `DISM Failed (${errEntry.hex} / ${errEntry.symbol})`,
       outcomeKind: 'error',
       finalTitle: `[ERROR ${errEntry.hex}] ${osFamily} System Repair`,
@@ -1112,7 +1129,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
       ? 'Offline RestoreHealth succeeded using Local USB/ISO (/LimitAccess).'
       : `Online RestoreHealth succeeded via Windows Update (${dismEngine}).`,
     logs: [
-      '[WAIT] Wait-SkippableSeconds 30',
+      '[WAIT] Wait-SkippableSeconds 10',
       `[STEP 3/4] Invoke-DismImageOp -Operation RestoreHealth ${useLocalMedia ? '-Source <LocalMedia> -LimitAccess' : '(Windows Update)'}`,
       '[PASS] Component store repair completed cleanly (Exit Code 0)',
     ],
@@ -1144,7 +1161,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
           ? 'sfc /scannow repaired corrupt system files; CBS [SR] entries logged; guards restored.'
           : 'sfc /scannow reported unrepairable files; CBS [SR] extracted & Show-RepairNotice triggered.',
     logs: [
-      '[WAIT] Wait-SkippableSeconds 30',
+      '[WAIT] Wait-SkippableSeconds 10',
       '[STEP 4/4] Running C:\\Windows\\System32\\sfc.exe /scannow',
       cfg.sfcOutcome === 'clean'
         ? '[PASS] Windows Resource Protection did not find any integrity violations.'
@@ -1158,7 +1175,7 @@ export function runRepairSimulation(cfg: SimulationConfig): SimulationResult {
   });
 
   return {
-    exitCode: sfcUnrepairable ? 1 : 0,
+    exitCode: sfcUnrepairable ? 4 : 0,
     outcomeLabel:
       cfg.sfcOutcome === 'clean'
         ? 'Completed Cleanly (Zero Violations)'
