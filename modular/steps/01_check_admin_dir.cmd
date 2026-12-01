@@ -7,9 +7,53 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\01_check_admin_dir.cmd of the modular System Repair Toolkit v2.1.1.
+# Module steps\01_check_admin_dir.cmd of the modular System Repair Toolkit v2.2.0.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
+
+function Get-UserWritableReason {
+    # Returns why standard users can change -Path, or '' when they cannot (or when it
+    # cannot be told). Checks allow entries for Everyone, Authenticated Users, Users
+    # and INTERACTIVE (by SID, so it works in every display language). A file counts
+    # when they can write, delete or re-permission it; a folder when they can delete
+    # its files or re-permission it. Fixed drives without NTFS or ReFS permissions
+    # (FAT32, exFAT) count as writable; a removable USB stick does not, because the
+    # README suggests running from one the technician keeps.
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return '' }
+    $userSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4')
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        $root = [IO.Path]::GetPathRoot($item.FullName)
+        if ($root -match '^[A-Za-z]:\\$') {
+            $drv = New-Object IO.DriveInfo($root)
+            if ($drv.IsReady -and $drv.DriveType -eq [IO.DriveType]::Fixed -and $drv.DriveFormat -notmatch '^(NTFS|ReFS)$') {
+                return "the $($drv.DriveFormat) drive $($root.TrimEnd('\')) has no file permissions"
+            }
+        }
+        $isDir = [bool]$item.PSIsContainer
+        $fsr   = [Security.AccessControl.FileSystemRights]
+        $mask  = if ($isDir) {
+            [int]($fsr::DeleteSubdirectoriesAndFiles -bor $fsr::ChangePermissions -bor $fsr::TakeOwnership)
+        } else {
+            [int]($fsr::WriteData -bor $fsr::AppendData -bor $fsr::Delete -bor $fsr::ChangePermissions -bor $fsr::TakeOwnership)
+        }
+        $acl = Get-Acl -LiteralPath $item.FullName -ErrorAction Stop
+        foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            if ($ace.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
+            if (($ace.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+            $sid = $ace.IdentityReference.Value
+            if ($userSids -notcontains $sid) { continue }
+            if (([int]$ace.FileSystemRights -band $mask) -ne 0) {
+                $who = try { $ace.IdentityReference.Translate([Security.Principal.NTAccount]).Value } catch { $sid }
+                return "$who has $($ace.FileSystemRights) on $($item.FullName)"
+            }
+        }
+    } catch {
+        return ''
+    }
+    return ''
+}
 
 function Test-AdminAndLaunchDir {
     Write-Log '[Check 1/11] Checking Administrator rights...'
@@ -30,6 +74,19 @@ function Test-AdminAndLaunchDir {
             break
         }
     }
+    if (-not $script:UnsafeDir) {
+        # Folders made at the root of C: (for example C:\Scripts) inherit write access
+        # for Authenticated Users, so the folder and script permissions are read too.
+        foreach ($p in @($ScriptPath, $ScriptDir)) {
+            if ([string]::IsNullOrWhiteSpace($p)) { continue }
+            $why = Get-UserWritableReason -Path $p
+            if ($why) {
+                $script:UnsafeDir = $true
+                Write-Log "  [INFO] $why"
+                break
+            }
+        }
+    }
     if ($script:UnsafeDir) {
         Write-Log "  [WARN] Standard users can write to `"$ScriptDir`"."
         Write-Log '         An admin-only folder (for example C:\ProgramData\Scripts) is safer.'
@@ -43,7 +100,7 @@ function Test-AdminAndLaunchDir {
         }
         Write-Log "  [INFO] Continuing; logs go to $env:SystemRoot\Logs."
     } else {
-        Write-Log "  [PASS] `"$ScriptDir`" is outside the common user-writable folders."
+        Write-Log "  [PASS] Standard users cannot change `"$ScriptDir`" or the script."
     }
 
     Initialize-SessionLog

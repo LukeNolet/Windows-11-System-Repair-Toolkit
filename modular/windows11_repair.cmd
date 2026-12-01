@@ -3,14 +3,14 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Windows 10 and 11 System Repair Toolkit (Modular)
 :: File    : modular\windows11_repair.cmd
-:: Version : 2.1.1
+:: Version : 2.2.0
 :: Target  : Windows 10 and Windows 11, all builds (loads lib\*.cmd and steps\*.cmd)
 :: Runtime : PowerShell 7.x if installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Usage   : windows11_repair.cmd [switches] [script-to-wrap [args]]   (/? for help)
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Windows 10 and 11 System Repair Toolkit - Modular"
-set "TOOL_VERSION=2.1.1"
+set "TOOL_VERSION=2.2.0"
 set "TOOL_TITLE=Windows 10/11 System Repair Toolkit (Modular)"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to run DISM and SFC, read the servicing state,"
 set "TOOL_ADMIN_REASON2=and schedule a restart when you confirm one."
@@ -204,12 +204,15 @@ echo [INFO] Unable to launch Windows Terminal; continuing in the current console
 call :TOOL_ADAPTER
 if not exist "%PS_EXE%" set "PS_EXE=%PS5_EXE%"
 "%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -Command ^
+  "if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Host ('[ERROR] PowerShell is running in ' + $ExecutionContext.SessionState.LanguageMode + ' mode (an AppLocker or Windows Defender Application Control policy). This tool needs FullLanguage mode; ask the administrator of this PC to allow it.') -ForegroundColor Red; exit 1 };" ^
   "$global:TOOLKIT_EXIT_CODE = $null; try { if (-not [string]::IsNullOrWhiteSpace($env:TOOL_TITLE)) { $Host.UI.RawUI.WindowTitle = $env:TOOL_TITLE } } catch {}; $p = $env:SCRIPT_PATH;" ^
   "$lines = [System.IO.File]::ReadAllLines($p, [System.Text.Encoding]::ASCII); $m = '#' + '===PS1_START==='; $idx = [Array]::IndexOf($lines, $m);" ^
   "if ($idx -lt 0) { [Console]::Error.WriteLine('[ERROR] Embedded payload marker not found.'); exit 1 }; $code = ($lines[($idx + 1)..($lines.Length - 1)] -join [Environment]::NewLine);" ^
   "try { & ([ScriptBlock]::Create($code)) } catch { Write-Host ('[ERROR] ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }; if ($null -ne $global:TOOLKIT_EXIT_CODE) { exit [int]$global:TOOLKIT_EXIT_CODE };" ^
   "exit [int]$env:TOOL_DEFAULT_EXIT"
 set "PS_EXIT=%ERRORLEVEL%"
+:: Ctrl+C / Ctrl+Break end PowerShell with STATUS_CONTROL_C_EXIT (0xC000013A): report it as 1 (cancelled)
+if "%PS_EXIT%"=="-1073741510" set "PS_EXIT=1"
 
 :: 4. SAFETY NET: PowerShell ended while the no-scroll screen was still active
 :: (crash or forced exit). Leave the alternate buffer, then replay the output
@@ -220,7 +223,10 @@ echo.
 echo [INFO] The run ended before the screen was restored. Its output is repeated
 echo        below so you can scroll back and copy it.
 echo ----------------------------------------------------------------------------
-type "%TOOLKIT_REPLAY_FILE%"
+:: The file is UTF-8 (event messages on non-English Windows are not ASCII); "type" would print
+:: it in the OEM code page, so PowerShell prints it and "type" is only the fallback.
+"%PS5_EXE%" -NoProfile -ExecutionPolicy Bypass -Command "try { Write-Host ([System.IO.File]::ReadAllText($env:TOOLKIT_REPLAY_FILE, [System.Text.Encoding]::UTF8)) } catch { exit 1 }"
+if errorlevel 1 type "%TOOLKIT_REPLAY_FILE%"
 echo ----------------------------------------------------------------------------
 del /f /q "%TOOLKIT_REPLAY_FILE%" >nul 2>&1
 :TK_REPLAY_DONE
@@ -387,6 +393,13 @@ $script:RestartRequired = $false
 $script:SummaryWritten  = $false
 $script:RunResult       = 'Failed'
 $script:Guards          = $null
+# 64-bit dism.exe and sfc.exe are needed to service a 64-bit Windows. The launcher
+# always starts 64-bit PowerShell; if this payload is ever hosted by a 32-bit
+# process on 64-bit Windows, Sysnative reaches the real System32 (File System Redirector).
+$script:SysDir          = "$env:SystemRoot\System32"
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess -and (Test-Path -LiteralPath "$env:SystemRoot\Sysnative\dism.exe")) {
+    $script:SysDir = "$env:SystemRoot\Sysnative"
+}
 
 # ----------------------------------------------------------------------------
 # Wrapper mode: a script was dropped on this file. Run it with QuickEdit off
@@ -452,6 +465,17 @@ try {
         'The session log lists every step that ran before the error.'
     )
 } finally {
+    if ($null -eq $global:TOOLKIT_EXIT_CODE) {
+        # Neither a notice nor the normal end set an exit code: Ctrl+C or a closed window stopped the run.
+        $script:RunResult = 'Cancelled'
+        $where = if ($script:StageIndex -gt 0) { "step $($script:StageIndex) of $($script:StageTotal) ($($script:StageName))" } else { 'start-up' }
+        Clear-ToolkitActivityStatus
+        Write-Log ''
+        Write-Log "[STOPPED] The run was interrupted (Ctrl+C) during $where."
+        Write-Log '          If DISM or SFC was running, wait until dism.exe and sfc.exe no longer show'
+        Write-Log '          in Task Manager, then run this script again.'
+        Write-RepairSummary
+    }
     Remove-TempWim
     Stop-ToolkitActivity -Result $script:RunResult
     Exit-ToolkitSessionGuards

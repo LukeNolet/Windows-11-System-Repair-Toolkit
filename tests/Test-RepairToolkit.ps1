@@ -11,7 +11,11 @@
       - Invoke-NativeTool returns the exit code and the output lines of a native program
       - installed Windows edition, build and free memory are read (registry, CIM)
       - service start type, BitLocker check and run summary work
-      - DISM CheckHealth (read-only) runs and its result is parsed, when elevated
+      - DISM CheckHealth (read-only) runs and its result is parsed, when elevated, also
+        from 32-bit PowerShell (dism.exe is reached through Sysnative)
+      - SFC results are read from the [SR] lines in CBS.log (sample file, any language)
+      - folder and script permissions that let standard users change the script are found
+      - the temporary split-image file is removed, and a file that cannot go is reported
       - Show-RepairNotice ends the process with the exit code it was given
     Nothing on the PC is changed: no repair, no cleanup, no restart.
     Run on Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7.
@@ -100,7 +104,7 @@ try {
         'Test-AdminAndLaunchDir', 'Get-InstalledOsInfo', 'Test-RuntimeAndLocks', 'Test-DiskAndReboot',
         'Find-LocalMediaCandidate', 'Resolve-RepairSource', 'Get-ServiceStartTypeCompat', 'Test-ServicingServices',
         'Test-WsusAndInternet', 'Test-PowerAndDisk', 'Invoke-HealthScan', 'Invoke-RestoreHealth', 'Invoke-SfcScan',
-        'Complete-RepairRun',
+        'Complete-RepairRun', 'Get-UserWritableReason', 'Get-SfcCbsSummary',
         'Read-ToolkitTypedConfirmation', 'Start-ToolkitActivity', 'Invoke-ToolkitProcessWithActivity',
         'Enter-ToolkitSessionGuards', 'Exit-ToolkitSessionGuards', 'Test-ToolkitFreeMemory', 'Wait-ToolkitExitKey',
         'Get-ToolkitSafeProperty', 'Test-ToolkitAdministrator', 'Get-ToolkitOsInfo', 'Get-ToolkitPendingReboot',
@@ -151,12 +155,82 @@ try {
     Write-RepairSummary
     Assert-That ($script:SummaryWritten -and $script:StepResults.Count -eq 1) 'run summary written'
 
-    # 6. DISM CheckHealth (read-only), only when elevated
-    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    # 6. SFC result from CBS.log [SR] lines (language independent), on a sample file
+    $cbsSample = Join-Path $work 'CBS.log'
+    $since = Get-Date
+    $old = $since.AddHours(-2).ToString('yyyy-MM-dd HH:mm:ss')
+    $new = $since.AddSeconds(1).ToString('yyyy-MM-dd HH:mm:ss')
+    Set-Content -LiteralPath $cbsSample -Encoding ASCII -Value @(
+        "$old, Info                  CSI    00000005 [SR] Cannot repair member file [l:7]`"old.dll`" (earlier scan)",
+        "$new, Info                  CSI    00000006 [SR] Verifying 100 (0x00000064) components",
+        "$new, Info                  CSI    00000007 [SR] Beginning Verify and Repair transaction",
+        "$new, Info                  CBS    Not an SR line",
+        "$new, Info                  CSI    00000008 [SR] Repairing corrupted file [l:7]`"dao.dll`" from store",
+        "$new, Info                  CSI    0000000a [SR] Verify complete"
+    )
+    $cbs = Get-SfcCbsSummary -Since $since -Path $cbsSample
+    Assert-That ($cbs.Found -and $cbs.Verified) 'CBS.log: [SR] lines from this scan found, Verify complete seen'
+    Assert-That ($cbs.Repaired -eq 1 -and $cbs.CannotRepair -eq 0) "CBS.log: lines before the scan ignored, 1 repair counted (repaired $($cbs.Repaired), cannot repair $($cbs.CannotRepair))"
+    Assert-That (@($cbs.Lines).Count -eq 4) "CBS.log: only [SR] lines kept ($(@($cbs.Lines).Count))"
+    Add-Content -LiteralPath $cbsSample -Encoding ASCII -Value "$new, Info                  CSI    0000000b [SR] Cannot repair member file [l:7]`"url.dll`""
+    $cbs = Get-SfcCbsSummary -Since $since -Path $cbsSample
+    Assert-That ($cbs.CannotRepair -eq 1) 'CBS.log: Cannot repair member file counted'
+    $cbs = Get-SfcCbsSummary -Since $since -Path (Join-Path $work 'missing.log')
+    Assert-That (-not $cbs.Found -and $cbs.CannotRepair -eq 0) 'CBS.log missing: empty result, no error'
+
+    # 7. Standard users able to change the script or its folder
+    $aclDir = Join-Path $work 'acl'
+    [void](New-Item -ItemType Directory -Path $aclDir)
+    $aclFile = Join-Path $aclDir 'tool.cmd'
+    Set-Content -LiteralPath $aclFile -Value 'rem test' -Encoding ASCII
+    $acl = Get-Acl -LiteralPath $aclDir
+    $acl.SetAccessRuleProtection($true, $false)
+    $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl.SetAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+    Set-Acl -LiteralPath $aclDir -AclObject $acl
+    $f = Get-Acl -LiteralPath $aclFile
+    $f.SetAccessRuleProtection($true, $false)
+    $f.SetAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow')))
+    Set-Acl -LiteralPath $aclFile -AclObject $f
+    Assert-That ((Get-UserWritableReason -Path $aclFile) -eq '') 'script that only its owner can change is not flagged'
+    Assert-That ((Get-UserWritableReason -Path $aclDir) -eq '') 'folder that only its owner can change is not flagged'
+    $usersSid = New-Object Security.Principal.SecurityIdentifier('S-1-5-11')
+    $f.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($usersSid, 'Modify', 'Allow')))
+    Set-Acl -LiteralPath $aclFile -AclObject $f
+    $why = Get-UserWritableReason -Path $aclFile
+    Assert-That ($why -ne '') "script that Authenticated Users can modify is flagged ($why)"
+    $usersRead = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-545')
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($usersRead, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+    Set-Acl -LiteralPath $aclDir -AclObject $acl
+    Assert-That ((Get-UserWritableReason -Path $aclDir) -eq '') 'folder that Users can only read is not flagged'
+    $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($usersRead, 'DeleteSubdirectoriesAndFiles', 'None', 'None', 'Allow')))
+    Set-Acl -LiteralPath $aclDir -AclObject $acl
+    Assert-That ((Get-UserWritableReason -Path $aclDir) -ne '') 'folder where Users can delete files is flagged'
+    Assert-That ((Get-UserWritableReason -Path (Join-Path $work 'nothing-here')) -eq '') 'missing path is not flagged'
+
+    # 8. Temporary split image clean-up
+    $script:TempWim = Join-Path $work 'dism_usb_source_test.wim'
+    Set-Content -LiteralPath $script:TempWim -Value 'x' -Encoding ASCII
+    $tmpWimPath = $script:TempWim
+    Remove-TempWim
+    Assert-That (-not (Test-Path -LiteralPath $tmpWimPath) -and $null -eq $script:TempWim) 'temporary image removed'
+    $script:TempWim = Join-Path $work 'dism_usb_source_locked.wim'
+    $lockPath = $script:TempWim
+    $lock = [IO.File]::Open($lockPath, [IO.FileMode]::Create, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try { Remove-TempWim } finally { $lock.Dispose() }
+    Assert-That ((Get-Content -LiteralPath $script:SessionLog -Raw) -match 'Could not remove the temporary image') 'a temporary image that is in use is reported, not claimed as removed'
+    Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
+
+    # 9. 64-bit system tools from any PowerShell
     if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
-        # The launcher always starts 64-bit PowerShell; 32-bit dism.exe cannot service a 64-bit online image.
-        Microsoft.PowerShell.Utility\Write-Host '[SKIP] DISM CheckHealth in a 32-bit process (the launcher always uses 64-bit PowerShell)' -ForegroundColor Yellow
-    } elseif ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Assert-That ($script:SysDir -like '*\Sysnative') "32-bit PowerShell reaches 64-bit tools through Sysnative ($($script:SysDir))"
+    } else {
+        Assert-That ($script:SysDir -like '*\System32') "native PowerShell uses System32 ($($script:SysDir))"
+    }
+
+    # 10. DISM CheckHealth (read-only), only when elevated
+    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         $ch = Invoke-DismImageOp -Operation 'CheckHealth'
         Assert-That ($ch.ExitCode -eq 0) "DISM CheckHealth exit code ($($ch.ExitCode))"
         Assert-That ($ch.ImageHealthState -in @('Healthy', 'Repairable', 'NonRepairable')) "DISM CheckHealth result parsed ($($ch.ImageHealthState))"
@@ -171,7 +245,7 @@ if ($script:Failures -gt 0) {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     exit 1
 }
-# 7. Show-RepairNotice must end the whole process with its exit code (parent expects 2)
+# 11. Show-RepairNotice must end the whole process with its exit code (parent expects 2)
 try {
     Show-RepairNotice -ExitCode 2 -Lines @('[TEST] Expected stop notice.')
 } finally {

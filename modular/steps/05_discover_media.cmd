@@ -7,7 +7,7 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\05_discover_media.cmd of the modular System Repair Toolkit v2.1.1.
+# Module steps\05_discover_media.cmd of the modular System Repair Toolkit v2.2.0.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
@@ -79,6 +79,13 @@ function Resolve-RepairSource {
     }
 
     $images = @(Get-WindowsImageCompat -ImagePath $selectedFile)
+    if ($images.Count -eq 0) {
+        Show-RepairNotice -ExitCode 2 -Lines @(
+            "[STOPPED] DISM listed no editions in $selectedFile.",
+            "Check the media with: dism /Get-WimInfo /WimFile:`"$selectedFile`"",
+            'Use other media, or run again without media to use Windows Update.'
+        )
+    }
     foreach ($img in $images) {
         Write-Log ('    Index {0}: {1}' -f $img.ImageIndex, $img.ImageName)
     }
@@ -179,6 +186,13 @@ function Resolve-RepairSource {
     }
 
     if ($isSplitSwm) {
+        # Leftovers from an interrupted earlier run (plain files only, never links) are removed first.
+        Get-ChildItem -LiteralPath "$env:SystemRoot\Temp" -Filter 'dism_usb_source*.wim' -Force -ErrorAction SilentlyContinue |
+            Where-Object { -not $_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+            ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+                if (-not (Test-Path -LiteralPath $_.FullName)) { Write-Log "  [Cleanup] Removed a temporary image left by an earlier run: $($_.FullName)" }
+            }
         $sysDriveLtr = $env:SystemDrive.Substring(0,1)
         $freeGb      = [int][Math]::Floor((Get-PSDrive -Name $sysDriveLtr -PSProvider FileSystem).Free / 1GB)
         Write-Log "  [Disk] $freeGb GB free on $env:SystemDrive (8 GB recommended for the export)."
@@ -191,11 +205,11 @@ function Resolve-RepairSource {
                 )
             }
         }
-        $script:TempWim = "$env:SystemRoot\Temp\dism_usb_source.wim"
-        Remove-TempWim
-        $script:TempWim = "$env:SystemRoot\Temp\dism_usb_source.wim"
+        # A new name every run: /Export-Image appends to an existing .wim, so a stale
+        # file left by an earlier run would shift the exported edition off index 1.
+        $script:TempWim = Join-Path "$env:SystemRoot\Temp" ('dism_usb_source_{0}.wim' -f [Guid]::NewGuid().ToString('N'))
         $exportArgs = '/English /Export-Image /SourceImageFile:"{0}" /SWMFile:"{1}" /SourceIndex:{2} /DestinationImageFile:"{3}" /CheckIntegrity' -f $selectedFile, $scan.SwmPattern, $chosenIdx, $script:TempWim
-        $exp = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\dism.exe" -Arguments $exportArgs -Activity 'Exporting the split image'
+        $exp = Invoke-NativeTool -FilePath "$script:SysDir\dism.exe" -Arguments $exportArgs -Activity 'Exporting the split image'
         if ($exp.ExitCode -ne 0) { Invoke-DismFailure -Code $exp.ExitCode }
         $dismSourceArg = "/Source:WIM:$($script:TempWim):1"
     } else {

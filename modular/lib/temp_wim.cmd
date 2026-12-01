@@ -7,13 +7,18 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module lib\temp_wim.cmd of the modular System Repair Toolkit v2.1.1.
+# Module lib\temp_wim.cmd of the modular System Repair Toolkit v2.2.0.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
 function Remove-TempWim {
-    if (-not ($script:TempWim -and (Test-Path -LiteralPath $script:TempWim))) { return }
+    if (-not $script:TempWim) { return }
+    if (-not (Test-Path -LiteralPath $script:TempWim)) { $script:TempWim = $null; return }
     Remove-Item -LiteralPath $script:TempWim -Force -ErrorAction SilentlyContinue
-    Write-Log "[Cleanup] Removed the temporary image $($script:TempWim)"
+    if (Test-Path -LiteralPath $script:TempWim) {
+        Write-Log "[WARN] Could not remove the temporary image $($script:TempWim) (still in use?). Delete it by hand after DISM has finished."
+    } else {
+        Write-Log "[Cleanup] Removed the temporary image $($script:TempWim)"
+    }
     $script:TempWim = $null
 }

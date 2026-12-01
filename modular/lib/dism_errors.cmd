@@ -7,7 +7,7 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module lib\dism_errors.cmd of the modular System Repair Toolkit v2.1.1.
+# Module lib\dism_errors.cmd of the modular System Repair Toolkit v2.2.0.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
@@ -47,6 +47,11 @@ function Invoke-DismFailure {
         '0x00000057' = @('0x57 ERROR_INVALID_PARAMETER', 'A DISM option or the /Source path was not valid.', 'Check the media path and image index (dism /Get-WimInfo) and dism.log.', 'Make sure the 64-bit System32\dism.exe is used.')
         '0x80070005' = @('0x80070005 E_ACCESSDENIED', 'Access was denied to system files, the component store or the repair media.', 'Confirm the script runs as Administrator and the media is readable; check antivirus tamper protection.', "Look in $env:SystemRoot\Logs\DISM\dism.log for the blocked path.")
         '0x00000005' = @('0x80070005 E_ACCESSDENIED', 'Access was denied to system files, the component store or the repair media.', 'Confirm the script runs as Administrator and the media is readable; check antivirus tamper protection.', "Look in $env:SystemRoot\Logs\DISM\dism.log for the blocked path.")
+        '0x80070020' = @('0x80070020 ERROR_SHARING_VIOLATION', 'A file DISM needed was in use by another process (often antivirus or backup software scanning the component store).', 'Pause third-party antivirus or backup software, or restart the PC.', 'Run the repair again.')
+        '0x00000020' = @('0x80070020 ERROR_SHARING_VIOLATION', 'A file DISM needed was in use by another process (often antivirus or backup software scanning the component store).', 'Pause third-party antivirus or backup software, or restart the PC.', 'Run the repair again.')
+        '0x8007000e' = @('0x8007000E ERROR_OUTOFMEMORY', 'Not enough memory was available to finish the operation.', 'Close other programs, or restart the PC to free memory.', 'Run the repair again.')
+        '0x0000000e' = @('0x8007000E ERROR_OUTOFMEMORY', 'Not enough memory was available to finish the operation.', 'Close other programs, or restart the PC to free memory.', 'Run the repair again.')
+        '0xc000013a' = @('0xC000013A STATUS_CONTROL_C_EXIT', 'DISM was stopped by Ctrl+C before it finished.', 'Wait until dism.exe no longer shows in Task Manager.', 'Run the repair again and let DISM finish.')
     }
     $logs = "Logs: $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log"
     if ($map.ContainsKey($hex)) {

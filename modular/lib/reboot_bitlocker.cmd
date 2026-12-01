@@ -7,7 +7,7 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module lib\reboot_bitlocker.cmd of the modular System Repair Toolkit v2.1.1.
+# Module lib\reboot_bitlocker.cmd of the modular System Repair Toolkit v2.2.0.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
@@ -32,8 +32,14 @@ function Request-Restart {
     }
 
     Write-Log '[Running] shutdown.exe /r /t 120 /d p:2:2'
-    & "$env:SystemRoot\System32\shutdown.exe" /r /t 120 /d p:2:2 /c 'Windows repair script: restart to finish servicing. Save your work now.'
+    & "$script:SysDir\shutdown.exe" /r /t 120 /d p:2:2 /c 'Windows repair script: restart to finish servicing. Save your work now.'
     $rc = $LASTEXITCODE
+    if ($rc -eq 1190) {
+        # ERROR_SHUTDOWN_IS_SCHEDULED: a restart or shutdown is already counting down.
+        Write-Log '[WARN] A restart or shutdown is already scheduled on this PC (code 1190); no second one was added.'
+        Write-Log '       Let it run, or cancel it with: shutdown /a'
+        return $true
+    }
     if ($rc -ne 0) {
         Write-Log "[ERROR] shutdown.exe failed with code $rc. Restart the PC yourself to finish."
         return $false
