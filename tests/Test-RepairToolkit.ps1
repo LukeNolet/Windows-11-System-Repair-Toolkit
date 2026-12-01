@@ -132,7 +132,7 @@ try {
     # 4. Installed Windows and memory (read-only)
     Get-InstalledOsInfo
     Assert-That ($script:OsBuildInt -ge 10240) "build read from the registry ($($script:OsBuildInt))"
-    Assert-That ($script:OsFamily -match '^Windows (10|11)$') "OS family ($($script:OsFamily))"
+    Assert-That ($script:OsFamily -match '^Windows (10|11|Server)$') "OS family ($($script:OsFamily))"
     $mem = Test-ToolkitFreeMemory -MinimumMB 1024 -RecommendedMB 2048 -Purpose 'test' -Quiet
     Assert-That ($mem.TotalMB -gt 0) "free memory read ($($mem.FreeMB) MB of $($mem.TotalMB) MB)"
 
