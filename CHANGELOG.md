@@ -1,19 +1,39 @@
 # Changelog
 
-All notable changes to the Windows 10 & Windows 11 System Repair Suite are documented in this file.
+All notable changes to the Windows 10 and Windows 11 System Repair Toolkit are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html), formatted for clean rendering in GitHub Flavored Markdown.
 
-## [Unreleased]
+## [2.1.0] - 2026-12-01
+
+### Added
+- **Typed confirmation for every risky step** (shared `Toolkit-Confirm`). The operator types a word and presses ENTER; a single key, ENTER alone or a timeout never confirms. `REPAIR` for DISM RestoreHealth, `sfc /scannow` and `StartComponentCleanup`, `RESTART` for every restart, `CONTINUE` to go on despite a warning (TiWorker busy, NTFS dirty bit, battery, mismatched media). Unattended runs refuse all of them unless `TOOLKIT_CONFIRM` holds exactly that word.
+- **Running indicator instead of a progress bar** (shared `Toolkit-Activity`): step lines with the time, a live status line with spinner, DISM or SFC percentage and elapsed time, a window title heartbeat that updates every second from a background runspace, Windows Terminal taskbar progress, and a run summary with the result and duration of each of the 7 steps.
+- **Free memory warning** (shared `Toolkit-MemoryCheck`): warns below 1 GB free and notes slower runs below 2 GB. It never stops the run.
+- **Exit codes 3 and 4:** `3` DISM failed (instead of passing the raw DISM HRESULT, which cmd.exe cannot show as a normal error level), `4` SFC could not repair every file.
+- **Parity check** `scripts/verify_toolkit.mjs` (workflow `repair-toolkit.yml`): fails the pull request when a repair function, the main block or an embedded shared component differs between `windows11_repair.cmd`, `windows_repair_compat.cmd` and `modular/`, when a forbidden pattern returns (`Write-Progress`, `[Environment]::Exit`, `Read-Host`, WMIC, `Get-WmiObject`, `Repair-WindowsImage`, `Restart-Computer`), or when a confirmation word or exit code is not one of the documented ones.
+- **Read-only behaviour tests** `tests/Test-RepairToolkit.ps1` for all three editions on Windows PowerShell 5.1 64-bit and 32-bit and PowerShell 7: typed confirmation in unattended runs, timed prompt defaults, native tool output and exit code, Windows build and memory, services, BitLocker check, DISM CheckHealth, and the stop notice exit code.
+- **`GEMINI.md`:** rules for an AI assistant that regenerates the PDF guide, the images or the web workbench, including the approved acronym list.
+- **`.gitattributes`:** `.cmd`, `.bat`, `.ps1` stored byte for byte with CRLF; the GitHub language bar shows PowerShell.
 
 ### Changed
-- **Shared launcher (LAUNCHER v1):** the `.cmd` launcher part of every script is now the shared block from [Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-/tree/main/launcher), byte-identical across all five toolkit repos and kept in sync by `tools/sync-launcher.mjs`. Per-script settings live in `TOOL_*` variables above the block, and a `:TOOL_ADAPTER` section maps the shared `TOOLKIT_*` variables to the names the payload already reads, so the PowerShell payload is unchanged.
-- **Standard switches and help:** `/ForcePS5 /NonInteractive /NoWT /NoLog /AllowScroll /?` in every script, forwarded through UAC and Windows Terminal. Unknown switches now print a warning instead of being ignored.
-- **Standard exit codes:** `0` OK or warnings, `1` error / not admin / UAC declined / payload marker missing / PowerShell not found, `2` blocked or critical, `3`+ tool-specific.
-- **Crash-safe scroll restore:** if PowerShell ends while the no-scroll screen is active, the launcher leaves the alternate screen and reprints the captured output (`TOOLKIT_REPLAY_FILE`) so it can be scrolled and copied.
-- **PR check:** new `.github/workflows/verify-toolkit.yml` runs `tools/verify-toolkit.mjs` (ASCII/CRLF, launcher block identical to `tools/launcher-block.cmd`, version agreement, known-bad patterns) and `tools/Test-ToolkitLaunchers.ps1` on Windows (`/?` smoke test, payload and `.ps1` parse under PowerShell 5.1 and 7) on every pull request.
-- **Elevation moved into the launcher:** UAC is now requested by the `.cmd` launcher (default Yes in 60 s, like the other tools) before PowerShell starts. The payload's own elevation path stays as a fallback. The drag-and-drop wrapper still works: the first non-switch argument (`TOOL_ALLOW_POSITIONAL=1`) becomes `WRAP_TARGET` and the rest `WRAP_ARGS`, also across UAC and Windows Terminal.
-- **Windows Terminal handoff moved into the launcher** with the shared path guards; the payload's own prompt is skipped because the payload now starts inside Windows Terminal or with `/NoWT`.
+- **Shared launcher (LAUNCHER v1):** the `.cmd` launcher part of every script is the shared block from [Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-/tree/main/launcher), kept in sync by `tools/sync-launcher.mjs`. It handles `/ForcePS5 /NonInteractive /NoWT /NoLog /AllowScroll /?`, UAC, the Windows Terminal handoff, the System32 PATH lock and crash-safe scroll restore. The payload's own UAC relaunch, Windows Terminal prompt, QuickEdit, sleep guard and taskbar code were removed (stale duplicates).
+- **UAC prompt defaults to No** after 60 seconds (`TOOL_UAC_DEFAULT=N`), because the toolkit changes the system.
+- **Shared components instead of local copies:** `Toolkit-ScrollbackReplay`, `Toolkit-SessionGuards`, `Toolkit-Activity`, `Toolkit-Confirm`, `Toolkit-MemoryCheck`, `Toolkit-SafeHelpers`, `Toolkit-OsInfo`, `Toolkit-PendingReboot`, `Toolkit-PowerSource` and `Toolkit-BitLockerStatus` (sub-components 1.2.0) are embedded unchanged. They replace the local `Get-Prop`, the administrator check, the Windows build and edition reading, the pending restart keys, the `Win32_Battery` check and `Test-BitLockerPreBootPin`. `modular/lib/sleep_guard.cmd`, `quickedit_guard.cmd` and `terminal_host.cmd` were removed; the modular edition loads `modular/lib/components/*.ps1` instead.
+- **DISM through `dism.exe /English` only:** the `Repair-WindowsImage` / `Get-WindowsImage` path and `Test-DismModuleReady` were removed so progress can be shown and the health result read the same way on every system and language.
+- **Waits between DISM and SFC steps** cut from 30 to 10 seconds (any key skips).
+- **Pre-25H2 handoff** runs before any console change and stops the outer window from pausing a second time.
+- **Main block** wrapped in `try`/`finally` with `exit N` everywhere, so the temporary image is deleted and the console, title and sleep settings are restored on every exit path, including Ctrl+C.
+- **README** rewritten: what each file is for, the 7 steps, typed words, progress, switches, unattended runs, exit codes, logs, supported builds and a Sources section.
+- **License** holder written as `LukeNolet`, and `"license": "MIT"` added to `package.json`.
+
+### Fixed
+- **Restarts without confirmation:** a pending restart prompt defaulted to Yes after 30 seconds and `/NonInteractive` scheduled a restart automatically; DISM exit code 3010 and component cleanup also scheduled restarts without asking. Every restart now needs the typed word `RESTART`.
+- **`[Environment]::Exit`** skipped `finally` blocks, so the sleep guard, QuickEdit and the temporary split image could be left behind.
+- **Made-up error names:** the DISM error list and the web workbench showed symbolic names that are not in Microsoft documentation (for 0x800F0907, 0x800F0954 and 0x800F0915). Those codes are now shown by number only.
+- **No-scroll screen never turned on:** `Enter-NoScrollBuffer` was defined but never called.
+- **DISM output parsing** depended on the display language; `dism.exe` now runs with `/English`.
+- **Session log** had no tool name or version; it now starts with both.
 
 ## [2.0.0] - 2026-11-30
 
