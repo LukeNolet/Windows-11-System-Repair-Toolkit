@@ -46,7 +46,7 @@ const DESCRIPTIONS: Record<string, string> = {
   'modular/steps/11_sfc_finalize.cmd': 'Step 7: sfc /scannow, CBS.log [SR] lines, run summary and typed RESTART offer.',
   'modular/README.txt': 'Modular edition usage, switches, typed words, exit codes and Microsoft sources.',
   'README.md': 'Repository documentation: editions, supported Windows builds, switches, exit codes and sources.',
-  'CHANGELOG.md': 'Release history from v1.0.0 through v2.2.0.',
+  'CHANGELOG.md': 'Release history from v1.0.0 through v2.2.1.',
 };
 
 async function collectToolkitFiles(): Promise<ScriptFileMeta[]> {
@@ -179,7 +179,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', version: '2.2.0' });
+    res.json({ status: 'ok', version: '2.2.1' });
   });
 
   if (!IS_PROD) {
