@@ -132,15 +132,15 @@ accepted, so <code>TOOLKIT_CONFIRM=REPAIR</code> never allows a restart or a rep
 <table>
   <tr><th>Code</th><th>Meaning</th></tr>
   <tr><td><code>0</code></td><td>Finished: no repair needed, or DISM and SFC completed</td></tr>
-  <tr><td><code>1</code></td><td>Script error, not administrator, or UAC (User Account Control) declined</td></tr>
+  <tr><td><code>1</code></td><td>Script error, not administrator, UAC (User Account Control) declined, Ctrl+C, or PowerShell in ConstrainedLanguage mode</td></tr>
   <tr><td><code>2</code></td><td>Stopped by a check or a declined confirmation</td></tr>
   <tr><td><code>3</code></td><td>DISM failed; the notice explains the error code and next steps</td></tr>
   <tr><td><code>4</code></td><td>SFC found damaged files it could not repair</td></tr>
 </table>
 </div>
 <p>The UAC prompt defaults to <b>No</b> after 60 seconds, because the toolkit changes the system.</p>
-<p>Ctrl+C stops the run at once. The window and the session log say which step was interrupted and print the summary; the exit code is
-then the one Windows gives a process stopped by Ctrl+C. Wait until <code>dism.exe</code> and <code>sfc.exe</code> are gone from Task
+<p>Ctrl+C stops the run at once. The window and the session log say which step was interrupted and print the summary; the launcher then
+reports exit code 1. Wait until <code>dism.exe</code> and <code>sfc.exe</code> are gone from Task
 Manager before you run the script again.</p>
 
 <h2>6. Supported Windows versions</h2>

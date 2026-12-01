@@ -52,12 +52,13 @@ Windows 10 and Windows 11 build that has Windows PowerShell 5.1 (Windows 10
 
 3. EXIT CODES
    0  finished (no repair needed, or DISM and SFC completed)
-   1  script error, not administrator, UAC declined
+   1  script error, not administrator, UAC declined, Ctrl+C
    2  stopped by a check or a declined confirmation
    3  DISM failed (the notice explains the code)
    4  SFC could not repair every file
    Ctrl+C stops the run; the window and the session log say which step was
-   interrupted, and the exit code is the one Windows gives on Ctrl+C.
+   interrupted, and the exit code is 1. PowerShell in ConstrainedLanguage
+   mode (AppLocker or WDAC policy) also stops with exit code 1.
 
    Logs: dism_repair_<PC>_<date>_<time>.log and dism_repair_notice.log next to
    the script, or in %SystemRoot%\Logs when standard users can change the

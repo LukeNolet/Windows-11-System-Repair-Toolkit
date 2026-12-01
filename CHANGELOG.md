@@ -53,6 +53,13 @@ Found by a line-by-line audit of every repair function. All three editions chang
   clean-up.
 
 ### Changed
+- Shared parts from Powershell-sub-components 1.3.5: `LAUNCHER v1` block (stops with a
+  message when PowerShell runs in ConstrainedLanguage mode; Ctrl+C, exit code
+  0xC000013A, is reported as exit code 1; the crash replay prints UTF-8 text correctly),
+  Toolkit-Activity 1.0.2 (argument quoting: a quoted path ending in `\` no longer breaks
+  DISM `/Source` arguments; an unreadable exit code is no longer reported as 0),
+  Toolkit-SessionGuards 1.0.1, Toolkit-BitLockerStatus 1.1.1 (not "Suspended" while
+  encryption is in progress), Toolkit-OsInfo 1.1.1 (ARM64 detection).
 - The internet check no longer lets `Invoke-WebRequest` draw its progress bar in Windows
   PowerShell 5.1.
 - README Sources: System Error Codes (1000-1299), MS-ERREF Win32 error codes and NTSTATUS

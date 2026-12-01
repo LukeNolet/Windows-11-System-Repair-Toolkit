@@ -275,14 +275,14 @@ script is returned.
 | Code | Meaning |
 | :--- | :--- |
 | `0` | Finished. Either no repair was needed, or DISM and SFC completed. |
-| `1` | Script error, not running as administrator, or UAC declined |
+| `1` | Script error, not running as administrator, UAC declined, stopped with Ctrl+C, or PowerShell running in ConstrainedLanguage mode (an AppLocker or Windows Defender Application Control policy; the launcher stops with a message) |
 | `2` | Stopped by a check or a declined confirmation (for example the repair was not confirmed, a restart was scheduled first, or the PC is on battery) |
 | `3` | DISM failed. The notice explains the error code and the next steps. |
 | `4` | SFC found damaged files it could not repair |
 
 Ctrl+C stops the run at once. The window and the session log then say which step was
-interrupted, the summary is printed, and the exit code is the one Windows gives a process
-stopped by Ctrl+C, not one of the codes above. If DISM or SFC was running, wait until
+interrupted, the summary is printed, and the launcher reports exit code 1 (Windows ends
+PowerShell with 0xC000013A, `STATUS_CONTROL_C_EXIT`). If DISM or SFC was running, wait until
 `dism.exe` and `sfc.exe` are gone from Task Manager before you run the script again.
 
 ## Logs
