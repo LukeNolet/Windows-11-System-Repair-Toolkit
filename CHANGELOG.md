@@ -6,7 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Added
+- README Sources: the 16 Microsoft Learn pages that `docs/windows11_25h2_26h2_audit.html`
+  cites but the README did not list (Get-WindowsImage, Repair-WindowsImage,
+  about_Language_Modes, about_Thread_Jobs, ForEach-Object, Set-StrictMode,
+  Get-WmiObject, Split-Path, Start-Process, NCSI FAQ, WSL interop, Windows 11 IoT
+  Enterprise 26H2, 25H2 resolved issues, removed features, What's new in 25H2 and 26H2).
+- README `## License` section, as in the other toolkit repositories.
+- `tools/check-shared-drift.mjs` from Powershell-sub-components 1.3.4, run by the
+  updated `verify-toolkit.yml`: every shared file must match the shared repository.
+
 ### Changed
+- `.gitattributes` replaced with the shared copy (adds the language-bar comment).
 - **PDF guide rebuilt for 2.1.1.** It described 2.0.0 (no typed confirmations, no running
   indicator) and used claims such as "hardened" and "zero removed APIs". It now has a
   source file, `docs/guide/guide.html`, built with `node tools/build-guide.mjs` (as in the
