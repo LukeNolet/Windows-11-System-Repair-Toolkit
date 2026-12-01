@@ -6,6 +6,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+### Fixed
+- **Session output kept at the end of a PowerShell 7 run.** Shared
+  `Toolkit-ScrollbackReplay` 1.1.1 (Powershell-sub-components- 1.4.1) is synced into
+  `modular/lib/components/` and every launcher. Under PowerShell 7 the no-scroll screen's `Write-Host`
+  capture recorded nothing (`.Contains()` on `$PSBoundParameters` cannot be called
+  there), so when the run ended and the screen was left, the replay of the session was
+  empty and the output disappeared from the window; the crash-safe replay file was
+  empty too.
+
 ## [2.2.1] - 2026-12-01
 
 Final re-audit. Unattended runs from user-writable folders still stop with exit `2`
