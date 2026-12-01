@@ -1,8 +1,14 @@
 # Windows 10 and Windows 11 System Repair Toolkit
 
+![OS](https://img.shields.io/badge/OS-Windows%2010%20%7C%20Windows%2011-0078D4?logo=windows)
+![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell)
+![Release](https://img.shields.io/badge/Release-v2.1.1-blue)
+![License](https://img.shields.io/badge/License-MIT-green)
+
 Repair scripts for Windows 10 and Windows 11 that check the PC first, then run
 **DISM** (`CheckHealth`, `ScanHealth`, `RestoreHealth`) and the **System File Checker**
-(`sfc /scannow`). Each script is a single `.cmd` file with PowerShell inside: double-click
+(`sfc /scannow`) to fix corrupted system files and a damaged component store, a common
+cause of failed Windows updates. Each script is a single `.cmd` file with PowerShell inside: double-click
 it, accept the administrator prompt, and follow the steps on screen. Nothing that changes
 the system runs until you type a confirmation word such as `REPAIR`.
 
@@ -196,7 +202,8 @@ servicing branch through an enablement package (18362/18363, 19041 to 19045, 226
 
 ## Documentation
 
-- [docs/windows11_repair_guide.pdf](docs/windows11_repair_guide.pdf): printable guide
+- [docs/windows11_repair_guide.pdf](docs/windows11_repair_guide.pdf): printable guide, built from
+  [docs/guide/guide.html](docs/guide/guide.html) with `node tools/build-guide.mjs`
 - [docs/windows11_25h2_26h2_audit.html](docs/windows11_25h2_26h2_audit.html): compatibility report
 - [modular/README.txt](modular/README.txt): modular edition
 - [CHANGELOG.md](CHANGELOG.md): version history
