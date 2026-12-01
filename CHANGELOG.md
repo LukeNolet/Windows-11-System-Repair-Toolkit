@@ -4,6 +4,17 @@ All notable changes to the Windows 10 & Windows 11 System Repair Suite are docum
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html), formatted for clean rendering in GitHub Flavored Markdown.
 
+## [Unreleased]
+
+### Changed
+- **Shared launcher (LAUNCHER v1):** the `.cmd` launcher part of every script is now the shared block from [Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-/tree/main/launcher), byte-identical across all five toolkit repos and kept in sync by `tools/sync-launcher.mjs`. Per-script settings live in `TOOL_*` variables above the block, and a `:TOOL_ADAPTER` section maps the shared `TOOLKIT_*` variables to the names the payload already reads, so the PowerShell payload is unchanged.
+- **Standard switches and help:** `/ForcePS5 /NonInteractive /NoWT /NoLog /AllowScroll /?` in every script, forwarded through UAC and Windows Terminal. Unknown switches now print a warning instead of being ignored.
+- **Standard exit codes:** `0` OK or warnings, `1` error / not admin / UAC declined / payload marker missing / PowerShell not found, `2` blocked or critical, `3`+ tool-specific.
+- **Crash-safe scroll restore:** if PowerShell ends while the no-scroll screen is active, the launcher leaves the alternate screen and reprints the captured output (`TOOLKIT_REPLAY_FILE`) so it can be scrolled and copied.
+- **PR check:** new `.github/workflows/verify-toolkit.yml` runs `tools/verify-toolkit.mjs` (ASCII/CRLF, launcher block identical to `tools/launcher-block.cmd`, version agreement, known-bad patterns) and `tools/Test-ToolkitLaunchers.ps1` on Windows (`/?` smoke test, payload and `.ps1` parse under PowerShell 5.1 and 7) on every pull request.
+- **Elevation moved into the launcher:** UAC is now requested by the `.cmd` launcher (default Yes in 60 s, like the other tools) before PowerShell starts. The payload's own elevation path stays as a fallback. The drag-and-drop wrapper still works: the first non-switch argument (`TOOL_ALLOW_POSITIONAL=1`) becomes `WRAP_TARGET` and the rest `WRAP_ARGS`, also across UAC and Windows Terminal.
+- **Windows Terminal handoff moved into the launcher** with the shared path guards; the payload's own prompt is skipped because the payload now starts inside Windows Terminal or with `/NoWT`.
+
 ## [2.0.0] - 2026-11-30
 
 ### Added
