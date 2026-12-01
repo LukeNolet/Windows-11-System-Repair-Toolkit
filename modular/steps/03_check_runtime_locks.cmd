@@ -1,56 +1,53 @@
 @echo off
 setlocal EnableExtensions
-echo [INFO] steps\03_check_runtime_locks.cmd - Checks 2 & 3: WinPE/Safe Mode & Locks
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
-echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
+echo [INFO] steps\03_check_runtime_locks.cmd - Checks 2-3: Windows PE, Safe Mode and running servicing tools
+echo [INFO] This is a module of modular\windows11_repair.cmd and does nothing on its own.
+echo [INFO] Run modular\windows11_repair.cmd instead.
 echo.
 pause
 exit /b 1
 #===PS1_START===
-# Check 2/11: WinPE / Safe Mode
-$osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
-Write-Log '[Check 2/11] Checking Windows runtime mode (WinPE/WinRE and Safe Mode)...'
-if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT') {
-    Write-Log '  [FAIL] MiniNT registry key is PRESENT (WinPE/WinRE).'
-    Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-        '[ERROR] Windows PE / WinRE environment detected (MiniNT key present).',
-        "DISM /Online is not supported in WinPE (Error 50). Boot into normal $osLabel and re-run."
-    )
-}
-if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Option') {
-    Write-Log '  [FAIL] SafeBoot\Option registry key is PRESENT (Safe Mode).'
-    Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-        '[ERROR] Windows Safe Mode detected.',
-        "Core servicing services cannot run online repairs in Safe Mode. Boot into normal $osLabel and re-run."
-    )
-}
-Write-Log '  [PASS] Normal Windows runtime environment confirmed.'
+# Module steps\03_check_runtime_locks.cmd of the modular System Repair Toolkit v2.1.0.
+# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
+# scripts/verify_toolkit.mjs fails the build if they drift apart.
 
-# Check 3/11: Active servicing processes (Get-Process)
-Write-Log '[Check 3/11] Checking for active dism, sfc, or TiWorker processes...'
-if (Get-Process -Name 'dism' -ErrorAction SilentlyContinue) {
-    Write-Log '  [FAIL] Another dism.exe process is currently RUNNING.'
-    Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-        '[ERROR] Another DISM process is already running.',
-        'Wait for the active DISM operation to finish, then re-run.'
-    )
-}
-if (Get-Process -Name 'sfc' -ErrorAction SilentlyContinue) {
-    Write-Log '  [FAIL] Another sfc.exe process is currently RUNNING.'
-    Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-        '[ERROR] Another SFC process is already running.',
-        'Wait for the active SFC scan to finish, then re-run.'
-    )
-}
-if (Get-Process -Name 'TiWorker' -ErrorAction SilentlyContinue) {
-    Write-Log '  [WARN] TiWorker.exe (Windows Modules Installer Worker) is currently RUNNING.'
-    $ans = Read-TimedYesNo -Prompt 'Continue while TiWorker.exe is running?' -Label 'TiWorker.exe' -TimeoutSeconds 90 -Default 'N'
-    if ($ans -ne 'Y') {
-        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-            '[STOPPED] Aborted while Windows Modules Installer Worker (TiWorker.exe) is active.',
-            'Wait for background Windows Update/servicing activity to finish and re-run.'
+function Test-RuntimeAndLocks {
+    $osLabel = $script:OsFamily
+    Write-Log '[Check 2/11] Checking for Windows PE / WinRE and Safe Mode...'
+    if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT') {
+        Show-RepairNotice -ExitCode 2 -Lines @(
+            '[STOPPED] Windows PE / WinRE detected (MiniNT key present).',
+            "DISM /Online does not work here (error 50). Boot into normal $osLabel and run it again."
         )
     }
-} else {
-    Write-Log '  [PASS] No active dism, sfc, or TiWorker processes found.'
+    if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Option') {
+        Show-RepairNotice -ExitCode 2 -Lines @(
+            '[STOPPED] Safe Mode detected.',
+            "Windows cannot be repaired online in Safe Mode. Boot into normal $osLabel and run it again."
+        )
+    }
+    Write-Log '  [PASS] Normal Windows session.'
+
+    Write-Log '[Check 3/11] Checking for DISM, SFC or TiWorker already running...'
+    if (Get-Process -Name 'dism' -ErrorAction SilentlyContinue) {
+        Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] Another DISM process is running.', 'Wait for it to finish, then run this script again.')
+    }
+    if (Get-Process -Name 'sfc' -ErrorAction SilentlyContinue) {
+        Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] Another SFC scan is running.', 'Wait for it to finish, then run this script again.')
+    }
+    if (-not (Get-Process -Name 'TiWorker' -ErrorAction SilentlyContinue)) {
+        Write-Log '  [PASS] No DISM, SFC or TiWorker process running.'
+        return
+    }
+    Write-Log '  [WARN] TiWorker.exe (Windows Modules Installer Worker) is running; Windows Update may be installing something.'
+    $ok = Confirm-RiskyStep -Word 'CONTINUE' -Prompt 'Run the repair while Windows servicing is busy?' -Details @(
+        'DISM and Windows Update both lock the component store. Running both can make DISM fail.',
+        'Safer: let Windows Update finish, restart if it asks, then run this script.'
+    )
+    if (-not $ok) {
+        Show-RepairNotice -ExitCode 2 -Lines @(
+            '[STOPPED] Windows Modules Installer Worker (TiWorker.exe) is busy.',
+            'Let Windows Update finish (and restart if it asks), then run this script again.'
+        )
+    }
 }

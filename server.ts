@@ -22,34 +22,31 @@ export interface ScriptFileMeta {
 }
 
 const DESCRIPTIONS: Record<string, string> = {
-  'windows11_repair.cmd': 'Main standalone CMD + PowerShell 5.1/7.x repair suite streamlined for Windows 11 25H2 & newer (Build 26200+; auto-hands off to compat script on < 26200).',
-  'windows_repair_compat.cmd': 'Compatibility standalone CMD + PowerShell 5.0/5.1/7.x repair suite for Windows 11 24H2 & older and all Windows 10 builds (10240-26100, 1507-22H2 + LTSC).',
-  'modular/windows11_repair.cmd': 'Universal modular root orchestrator (23 files, Win 10-11 all builds), WOW64 Sysnative, PS 7 auto-detect, 5 CLI flags & drag-and-drop anti-pause runner.',
-  'modular/lib/logging.cmd': 'Write-Log, Write-LogOnly, Get-Prop, Test-IsReparsePoint, Initialize-SessionLog (/NoLog), OS family globals.',
-  'modular/lib/sleep_guard.cmd': 'In-process Win32 SetThreadExecutionState(0x80000001) sleep guard with return-value & CLM verification.',
-  'modular/lib/quickedit_guard.cmd': 'Session-only Win32 SetConsoleMode QuickEdit anti-pause with CLM/WDAC detection (zero registry edits).',
-  'modular/lib/terminal_host.cmd': '$env:WT_SESSION detection, auto-launch wt.exe (/c call + switch forwarding), /NoWT, /AllowScroll, OSC 9;4 progress.',
-  'modular/lib/progress_ui.cmd': 'Write-Progress -Id 1 + OS-aware live [XX%] / [PAUSED (XXs)] window title countdown UI.',
-  'modular/lib/temp_wim.cmd': 'Temporary split-WIM (%SystemRoot%\\Temp\\dism_usb_source.wim) cleanup helper.',
-  'modular/lib/timed_prompts.cmd': 'Clear-ConsoleKeyBuffer, Read-TimedYesNo, Read-TimedIndex, & Wait-SkippableSeconds (with /NonInteractive support).',
-  'modular/lib/notice_dialog.cmd': 'Show-RepairNotice 3-tier non-elevated cascade with /NonInteractive fast-exit & cmd.exe metacharacter sanitization.',
-  'modular/lib/dism_compat.cmd': 'Test-DismModuleReady, Invoke-DismImageOp & Get-WindowsImageCompat (PS 5/7 Dism module -> native System32\\dism.exe fallback).',
-  'modular/lib/dism_errors.cmd': 'Invoke-DismFailure: 15+ OS-aware DISM/CBS HRESULTs (build-gated 0x800f0915) + dism.log tail.',
-  'modular/lib/reboot_bitlocker.cmd': 'Test-BitLockerPreBootPin (cmdlet -> Win32_EncryptableVolume CIM -> manage-bde) & Invoke-ScheduledReboot (/r /t 120).',
-  'modular/steps/01_check_admin_dir.cmd': 'Checks 1 & 1b: UAC Administrator elevation (/c call + switch forwarding), unsafe launch dir guard, session log & guard init.',
-  'modular/steps/02_os_info.cmd': 'OS Name, EditionID, DisplayVersion -> ReleaseId fallback, CurrentBuild, UBR, & OsFamily classification.',
-  'modular/steps/03_check_runtime_locks.cmd': 'Checks 2 & 3: WinPE/MiniNT & Safe Mode blocker + active DISM/SFC/TiWorker lock detection.',
-  'modular/steps/04_check_disk_reboot.cmd': 'Checks 4 & 5: NTFS DirtyBitSet (null-guarded) + CBS/WU pending reboot detection.',
-  'modular/steps/05_discover_media.cmd': 'Check 6: Get-WindowsImageCompat, 15+ EditionID match, Win 10/11 branch & CU guard, .swm export (GetDirectoryName).',
-  'modular/steps/06_check_services.cmd': 'Check 7: Get-ServiceStartTypeCompat (Registry/CIM .NET 4.6.0 fallback) for TrustedInstaller/CryptSvc/wuauserv/BITS.',
-  'modular/steps/07_check_wsus_ncsi.cmd': 'Checks 8 & 9: Online-only WSUS UseWUServer + RepairContentServerSource=2 & dual-endpoint NCSI probe.',
-  'modular/steps/08_check_power_disk.cmd': 'Checks 10 & 11: Multi-battery AC power (Win32_Battery) & free disk >= 5 GB + Invoke-DismImageOp cleanup.',
-  'modular/steps/09_dism_health_scan.cmd': 'Steps 1-2: Invoke-DismImageOp CheckHealth -> 30s wait -> ScanHealth -> Healthy skip gate.',
-  'modular/steps/10_dism_restore.cmd': 'Step 3: 30s wait -> Invoke-DismImageOp RestoreHealth (Local /Source or Windows Update).',
-  'modular/steps/11_sfc_finalize.cmd': 'Step 4: 30s wait -> sfc /scannow, CBS [SR] log tail extraction, and 60s final restart prompt.',
-  'modular/README.txt': 'Modular 23-file suite usage, CLI switches, companion split standalone overview, and official Microsoft references.',
-  'README.md': 'Primary repository documentation, split standalone matrix, Windows 10/11 builds table, and official Microsoft sources.',
-  'CHANGELOG.md': 'Release history from v1.0.0 through v2.0.0.',
+  'windows11_repair.cmd': 'Main single-file edition for Windows 11 25H2 and newer (build 26200+). Hands off to windows_repair_compat.cmd on older builds.',
+  'windows_repair_compat.cmd': 'Single-file edition for Windows 10 and Windows 11 24H2 and older. Same checks and repair steps as the main edition.',
+  'modular/windows11_repair.cmd': 'Modular edition for all Windows 10 and 11 builds. Loads lib\\components\\*.ps1, lib\\*.cmd and steps\\*.cmd into one session.',
+  'modular/lib/logging.cmd': 'Write-Log, Write-LogOnly, Test-IsReparsePoint and Initialize-SessionLog (/NoLog aware).',
+  'modular/lib/progress_ui.cmd': 'Start-RepairStage, Complete-RepairStage, Write-RepairSummary and Invoke-NativeTool (live status line with percent, title heartbeat, taskbar progress).',
+  'modular/lib/temp_wim.cmd': 'Remove-TempWim: deletes the temporary %SystemRoot%\\Temp\\dism_usb_source.wim export.',
+  'modular/lib/timed_prompts.cmd': 'Read-TimedYesNo, Read-TimedIndex, Wait-SkippableSeconds (10 s) and Confirm-RiskyStep (typed words REPAIR, RESTART, CONTINUE).',
+  'modular/lib/notice_dialog.cmd': 'Show-RepairNotice: writes dism_repair_notice.log, prints the run summary and exits with the given code.',
+  'modular/lib/dism_compat.cmd': 'Invoke-DismImageOp and Get-WindowsImageCompat: dism.exe /English for Cleanup-Image operations and Get-WimInfo.',
+  'modular/lib/dism_errors.cmd': 'Invoke-DismFailure: explains common DISM exit codes, copies the end of dism.log to the session log, exit code 3.',
+  'modular/lib/reboot_bitlocker.cmd': 'Request-Restart: typed RESTART, BitLocker PIN warning from Get-ToolkitBitLockerState, shutdown /r /t 120.',
+  'modular/steps/01_check_admin_dir.cmd': 'Check 1: Administrator rights, user-writable launch folder, session log.',
+  'modular/steps/02_os_info.cmd': 'Edition, DisplayVersion (ReleaseId on older Windows 10), build, UBR and the free memory check.',
+  'modular/steps/03_check_runtime_locks.cmd': 'Checks 2-3: Windows PE and Safe Mode, running DISM, SFC or TiWorker.',
+  'modular/steps/04_check_disk_reboot.cmd': 'Checks 4-5: NTFS dirty bit and pending servicing restart.',
+  'modular/steps/05_discover_media.cmd': 'Check 6: USB or ISO media, edition index match, build match and split image export.',
+  'modular/steps/06_check_services.cmd': 'Check 7: start type and state of TrustedInstaller, CryptSvc, wuauserv and BITS.',
+  'modular/steps/07_check_wsus_ncsi.cmd': 'Checks 8-9: WSUS policy (UseWUServer, RepairContentServerSource) and internet access test.',
+  'modular/steps/08_check_power_disk.cmd': 'Checks 10-11: battery state and free space (5 GB), optional cleanup after typed REPAIR.',
+  'modular/steps/09_dism_health_scan.cmd': 'Steps 4-5: DISM CheckHealth, 10 s wait, ScanHealth and the typed REPAIR confirmation.',
+  'modular/steps/10_dism_restore.cmd': 'Step 6: DISM RestoreHealth from Windows Update or the selected media.',
+  'modular/steps/11_sfc_finalize.cmd': 'Step 7: sfc /scannow, CBS.log [SR] lines, run summary and typed RESTART offer.',
+  'modular/README.txt': 'Modular edition usage, switches, typed words, exit codes and Microsoft sources.',
+  'README.md': 'Repository documentation: editions, supported Windows builds, switches, exit codes and sources.',
+  'CHANGELOG.md': 'Release history from v1.0.0 through v2.1.0.',
 };
 
 async function collectToolkitFiles(): Promise<ScriptFileMeta[]> {
@@ -182,7 +179,7 @@ async function startServer() {
   });
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', version: '2.0.0' });
+    res.json({ status: 'ok', version: '2.1.0' });
   });
 
   if (!IS_PROD) {

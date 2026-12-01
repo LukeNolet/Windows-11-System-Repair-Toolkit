@@ -1,77 +1,57 @@
 @echo off
 setlocal EnableExtensions
-echo [INFO] steps\01_check_admin_dir.cmd - Checks 1 & 1b: Admin UAC & Launch Dir
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
-echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
+echo [INFO] steps\01_check_admin_dir.cmd - Check 1: Administrator rights and launch folder
+echo [INFO] This is a module of modular\windows11_repair.cmd and does nothing on its own.
+echo [INFO] Run modular\windows11_repair.cmd instead.
 echo.
 pause
 exit /b 1
 #===PS1_START===
-# Check 1/11: Native .NET Administrator check + optional UAC relaunch
-Write-Host '[Check 1/11] Checking Administrator privileges (WindowsPrincipal)...'
-$principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-$isAdmin   = $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) {
-    Write-Host '  [FAIL] Not running with Administrator privileges.'
-    $ans = Read-TimedYesNo -Prompt 'Attempt to relaunch this script as Administrator via UAC?' -Label 'UAC Elevation' -TimeoutSeconds 90 -Default 'N'
-    if ($ans -eq 'Y') {
-        Write-Host "  [Running] Elevating `"$ScriptPath`" via Start-Process -Verb RunAs..."
-        try {
-            $fwdArgs = Get-ForwardSwitchArgs -IncludeNoWT
-            Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" `
-                -ArgumentList ('/c call ' + [char]34 + $ScriptPath + [char]34 + $fwdArgs) `
-                -WorkingDirectory "$env:SystemRoot\System32" -Verb RunAs
-            Write-Host '  [PASS] Elevated terminal launched. Closing this non-elevated window...'
-            exit 0
-        } catch {
-            Show-RepairNotice -ExitCode 1 -Lines @(
-                '[ERROR] UAC elevation was cancelled or blocked.',
-                "Right-click the script and select 'Run as administrator'."
-            )
-        }
-    }
-    Show-RepairNotice -ExitCode 1 -Lines @(
-        '[ERROR] This script must be run as Administrator.',
-        "Right-click the script and select 'Run as administrator'."
-    )
-}
-Write-Host '  [PASS] Administrator privileges confirmed.'
+# Module steps\01_check_admin_dir.cmd of the modular System Repair Toolkit v2.1.0.
+# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
+# scripts/verify_toolkit.mjs fails the build if they drift apart.
 
-# Check 1b/11: User-writable launch directory security check
-Write-Host '[Check 1b/11] Checking launch directory security...'
-$unsafePrefixes = @($env:USERPROFILE, $env:PUBLIC, $env:TEMP, "$env:SystemRoot\Temp") | Where-Object { $_ }
-$normDir = $ScriptDir.TrimEnd('\') + '\'
-foreach ($pfx in $unsafePrefixes) {
-    if ($normDir.StartsWith(($pfx.TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase)) {
-        $script:UnsafeDir = $true
-        break
-    }
-}
-if ($script:UnsafeDir) {
-    Write-Host "  [WARN] Launch directory `"$ScriptDir`" is user-writable."
-    Write-Host '         Move this script to an admin-only folder (e.g., C:\ProgramData\Scripts).'
-    $ans = Read-TimedYesNo -Prompt 'Proceed from this user-writable directory anyway?' -Label 'Launch-Dir Security' -TimeoutSeconds 90 -Default 'N'
-    if ($ans -ne 'Y') {
-        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-            '[STOPPED] Aborted because script was launched from a user-writable directory.',
-            "Location: $ScriptDir",
-            'Move this script to an administrator-only folder and re-run.'
+function Test-AdminAndLaunchDir {
+    Write-Log '[Check 1/11] Checking Administrator rights...'
+    if (-not (Test-ToolkitAdministrator)) {
+        Show-RepairNotice -ExitCode 1 -Lines @(
+            '[ERROR] This script must run as Administrator.',
+            'Right-click the script and choose "Run as administrator", or accept the UAC prompt the launcher shows.'
         )
     }
-    Write-Host "  [INFO] Proceeding from user-writable directory (logs redirected to $env:SystemRoot\Logs)."
-} else {
-    Write-Host "  [PASS] `"$ScriptDir`" is outside common user-writable paths."
-}
+    Write-Log '  [PASS] Running as Administrator.'
 
-# Initialize per-PC log and in-process Sleep Watchdog
-Initialize-SessionLog
-Enable-SleepGuard
-if ($script:QuickEditDisabled) {
-    Write-Log '[Console] QuickEdit Mode disabled (SetConsoleMode -ENABLE_QUICK_EDIT_MODE); stray clicks will not pause execution.'
-} elseif ($script:QuickEditReason) {
-    Write-Log "[Console] [WARN] QuickEdit anti-pause unavailable: $($script:QuickEditReason)."
+    Write-Log '[Check 1b/11] Checking the launch folder...'
+    $unsafePrefixes = @($env:USERPROFILE, $env:PUBLIC, $env:TEMP, "$env:SystemRoot\Temp") | Where-Object { $_ }
+    $normDir = $ScriptDir.TrimEnd('\') + '\'
+    foreach ($pfx in $unsafePrefixes) {
+        if ($normDir.StartsWith(($pfx.TrimEnd('\') + '\'), [StringComparison]::OrdinalIgnoreCase)) {
+            $script:UnsafeDir = $true
+            break
+        }
+    }
+    if ($script:UnsafeDir) {
+        Write-Log "  [WARN] Standard users can write to `"$ScriptDir`"."
+        Write-Log '         An admin-only folder (for example C:\ProgramData\Scripts) is safer.'
+        $ans = Read-TimedYesNo -Prompt 'Run from this folder anyway?' -Label 'Launch folder' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -ne 'Y') {
+            Show-RepairNotice -ExitCode 2 -Lines @(
+                '[STOPPED] The script was started from a folder that standard users can write to.',
+                "Location: $ScriptDir",
+                'Move it to an administrator-only folder and run it again.'
+            )
+        }
+        Write-Log "  [INFO] Continuing; logs go to $env:SystemRoot\Logs."
+    } else {
+        Write-Log "  [PASS] `"$ScriptDir`" is outside the common user-writable folders."
+    }
+
+    Initialize-SessionLog
+    $g = $script:Guards
+    if ($g) {
+        $qe = if ($g.QuickEditOff) { 'QuickEdit off (a stray click cannot pause the run)' } else { 'QuickEdit unchanged' }
+        $sl = if ($g.SleepGuard) { 'sleep blocked while running' } else { 'sleep not blocked' }
+        $ns = if ($g.NoScroll) { 'no-scroll screen on (full output is replayed at the end)' } else { 'normal scrolling' }
+        Write-Log "[Console] $($g.Host): $qe, $sl, $ns."
+    }
 }
-$hostMode = if ($script:IsWindowsTerminal) { 'Windows Terminal (WT_SESSION + OSC 9;4 taskbar progress)' } else { 'Classic Console Host (conhost.exe fallback)' }
-Write-Log "[Console] Host environment: $hostMode"
-Write-Log '[Check 1/11] Administrator privileges confirmed.'
-Write-Log "[Check 1b/11] Launch dir: $ScriptDir (UnsafeDir=$($script:UnsafeDir))."

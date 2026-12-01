@@ -1,12 +1,16 @@
 @echo off
 setlocal EnableExtensions
-echo [INFO] lib\timed_prompts.cmd - Timed Y/N Prompts, Key Buffer Flush & Skippable Waits
-echo [INFO] Reusable CMD/PowerShell 5.0/5.1/7.x subroutine module.
-echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
+echo [INFO] lib\timed_prompts.cmd - Timed Y/N and index prompts, skippable waits, typed confirmation
+echo [INFO] This is a module of modular\windows11_repair.cmd and does nothing on its own.
+echo [INFO] Run modular\windows11_repair.cmd instead.
 echo.
 pause
 exit /b 1
 #===PS1_START===
+# Module lib\timed_prompts.cmd of the modular System Repair Toolkit v2.1.0.
+# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
+# scripts/verify_toolkit.mjs fails the build if they drift apart.
+
 function Clear-ConsoleKeyBuffer {
     try {
         while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
@@ -20,24 +24,20 @@ function Read-TimedYesNo {
         [int]$TimeoutSeconds = 90,
         [ValidateSet('Y','N')][string]$Default = 'N'
     )
-    Write-Log "  [Prompt] $Label (${TimeoutSeconds}s, default $Default)..."
-    if ($env:TOOLKIT_NON_INTERACTIVE -eq '1') {
+    Write-LogOnly "  [Prompt] $Label (${TimeoutSeconds}s, default $Default)"
+    if ($env:TOOLKIT_NONINTERACTIVE -eq '1') {
         Write-Log "  [Choice] $Label result: $Default (/NonInteractive)"
         return $Default
     }
 
+    Clear-ToolkitActivityStatus
+    Set-ToolkitActivityWaiting -Waiting $true
     Clear-ConsoleKeyBuffer
-    Write-Host "$Prompt [Y/N] (Defaults to $Default in ${TimeoutSeconds}s): " -NoNewline
+    Write-Host "$Prompt [Y/N] (defaults to $Default in ${TimeoutSeconds}s, Esc cancels): " -NoNewline
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $result   = $null
-    $lastSec  = -1
     try {
         while ((Get-Date) -lt $deadline) {
-            $rem = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
-            if ($rem -ne $lastSec) {
-                $lastSec = $rem
-                Update-RepairProgress -Stage "Waiting for Input: $Label" -Operation "Press Y or N (defaults to $Default in ${rem}s; Esc cancels)" -Percent $script:ProgPct -SecondsRemaining $rem -Paused
-            }
             if ([Console]::KeyAvailable) {
                 $key = [Console]::ReadKey($true)
                 if ($key.Key -eq 'Y')      { Write-Host 'Y';      $result = 'Y';      break }
@@ -51,50 +51,13 @@ function Read-TimedYesNo {
             $result = $Default
         }
     } catch {
-        Write-Host "$Default (non-interactive fallback)"
+        Write-Host "$Default (no console input available)"
         $result = $Default
     } finally {
-        Update-RepairProgress -Stage $script:ProgStage -Operation $script:ProgOp -Percent $script:ProgPct
+        Set-ToolkitActivityWaiting -Waiting $false
     }
-    Write-Log "  [Choice] $Label result: $result"
+    Write-LogOnly "  [Choice] $Label result: $result"
     return $result
-}
-
-function Wait-SkippableSeconds {
-    param(
-        [int]$Seconds = 30,
-        [Parameter(Mandatory)][string]$NextStepLabel
-    )
-    if ($env:TOOLKIT_NON_INTERACTIVE -eq '1') {
-        Write-Log "[Wait] Non-interactive mode (/NonInteractive); skipping ${Seconds}s wait before $NextStepLabel."
-        return
-    }
-
-    Clear-ConsoleKeyBuffer
-    Write-Log "[Wait] Waiting $Seconds seconds before $NextStepLabel (press Enter or any key to proceed now)..."
-    $deadline = (Get-Date).AddSeconds($Seconds)
-    $lastSec  = -1
-    try {
-        while ((Get-Date) -lt $deadline) {
-            if ([Console]::KeyAvailable) {
-                [void][Console]::ReadKey($true)
-                Write-Host ''
-                Write-Log "[Wait] Key pressed; proceeding immediately to $NextStepLabel."
-                return
-            }
-            $rem = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
-            if ($rem -ne $lastSec) {
-                $lastSec = $rem
-                Update-RepairProgress -Stage "Waiting before $NextStepLabel" -Operation "Auto-continuing in ${rem}s (press Enter or any key to skip)" -Percent $script:ProgPct -SecondsRemaining $rem -Paused
-                Write-Host "`r[PAUSED ${rem}s] Waiting before $NextStepLabel (press Enter to proceed now)...   " -NoNewline
-            }
-            Start-Sleep -Milliseconds 150
-        }
-        Write-Host ''
-    } catch {
-        Start-Sleep -Seconds $Seconds
-    }
-    Write-Log "[Wait] Resuming for $NextStepLabel."
 }
 
 function Read-TimedIndex {
@@ -106,25 +69,21 @@ function Read-TimedIndex {
         [int]$TimeoutSeconds = 90
     )
     $validList = ($ValidIndices -join ', ')
-    Write-Log "  [Prompt] $Label (Valid: $validList; ${TimeoutSeconds}s, default $DefaultIndex)..."
-    if ($env:TOOLKIT_NON_INTERACTIVE -eq '1') {
+    Write-LogOnly "  [Prompt] $Label (valid: $validList; ${TimeoutSeconds}s, default $DefaultIndex)"
+    if ($env:TOOLKIT_NONINTERACTIVE -eq '1') {
         Write-Log "  [Choice] $Label result: $DefaultIndex (/NonInteractive)"
         return $DefaultIndex
     }
 
+    Clear-ToolkitActivityStatus
+    Set-ToolkitActivityWaiting -Waiting $true
     Clear-ConsoleKeyBuffer
-    Write-Host "$Prompt [Valid: $validList] (Defaults to $DefaultIndex in ${TimeoutSeconds}s): " -NoNewline
+    Write-Host "$Prompt [$validList] (defaults to $DefaultIndex in ${TimeoutSeconds}s, Esc cancels): " -NoNewline
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $buf      = ''
     $result   = $null
-    $lastSec  = -1
     try {
         while ((Get-Date) -lt $deadline) {
-            $rem = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
-            if ($rem -ne $lastSec) {
-                $lastSec = $rem
-                Update-RepairProgress -Stage "Waiting for Input: $Label" -Operation "Enter index ($validList) + Enter (defaults to $DefaultIndex in ${rem}s; Esc cancels)" -Percent $script:ProgPct -SecondsRemaining $rem -Paused
-            }
             if (-not [Console]::KeyAvailable) {
                 Start-Sleep -Milliseconds 100
                 continue
@@ -163,11 +122,53 @@ function Read-TimedIndex {
             $result = $DefaultIndex
         }
     } catch {
-        Write-Host "$DefaultIndex (non-interactive fallback)"
+        Write-Host "$DefaultIndex (no console input available)"
         $result = $DefaultIndex
     } finally {
-        Update-RepairProgress -Stage $script:ProgStage -Operation $script:ProgOp -Percent $script:ProgPct
+        Set-ToolkitActivityWaiting -Waiting $false
     }
-    Write-Log "  [Choice] $Label result: $result"
+    Write-LogOnly "  [Choice] $Label result: $result"
     return $result
+}
+
+function Wait-SkippableSeconds {
+    param(
+        [int]$Seconds = 10,
+        [Parameter(Mandatory)][string]$NextStepLabel
+    )
+    if ($env:TOOLKIT_NONINTERACTIVE -eq '1') { return }
+    Clear-ConsoleKeyBuffer
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    try {
+        while ((Get-Date) -lt $deadline) {
+            if ([Console]::KeyAvailable) {
+                [void][Console]::ReadKey($true)
+                break
+            }
+            $rem = [int][Math]::Ceiling(($deadline - (Get-Date)).TotalSeconds)
+            Write-ToolkitActivityStatus -Text "$NextStepLabel starts in ${rem}s (press any key to start now)"
+            Start-Sleep -Milliseconds 200
+        }
+    } catch {
+        Start-Sleep -Seconds $Seconds
+    }
+    Clear-ToolkitActivityStatus
+}
+
+function Confirm-RiskyStep {
+    param(
+        [Parameter(Mandatory)][string]$Word,
+        [Parameter(Mandatory)][string]$Prompt,
+        [string[]]$Details = @()
+    )
+    Clear-ToolkitActivityStatus
+    Set-ToolkitActivityWaiting -Waiting $true
+    try {
+        $ok = Read-ToolkitTypedConfirmation -Word $Word -Prompt $Prompt -Details $Details -TimeoutSeconds 300 -NonInteractive ($env:TOOLKIT_NONINTERACTIVE -eq '1')
+    } finally {
+        Set-ToolkitActivityWaiting -Waiting $false
+    }
+    $txt = if ($ok) { 'confirmed' } else { 'not confirmed' }
+    Write-LogOnly "  [Confirm $Word] $Prompt -> $txt"
+    return [bool]$ok
 }

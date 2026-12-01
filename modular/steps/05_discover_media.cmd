@@ -1,34 +1,28 @@
 @echo off
 setlocal EnableExtensions
-echo [INFO] steps\05_discover_media.cmd - Check 6: USB/ISO/SWM Source Discovery
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
-echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
+echo [INFO] steps\05_discover_media.cmd - Check 6: USB or ISO repair source and image index
+echo [INFO] This is a module of modular\windows11_repair.cmd and does nothing on its own.
+echo [INFO] Run modular\windows11_repair.cmd instead.
 echo.
 pause
 exit /b 1
 #===PS1_START===
-# ------------------------------------------------------------------------
-# TIER 2: REPAIR SOURCE SELECTION (Ready-Drive USB / Mounted ISO / Split SWM)
-# ------------------------------------------------------------------------
-$osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
-Write-Log '[Check 6/11] Scanning ready drives D:-Z: for Windows USB or mounted ISO media...'
-Update-RepairProgress -Stage 'Tier 2: Repair Source' -Operation "Scanning drives for $osLabel USB/ISO/SWM media" -Percent 15
-$useLocalMedia = $false
-$dismSourceArg = $null
-$foundMedia    = $null
-$foundType     = $null
-$foundSwm      = $null
-$swmPattern    = $null
+# Module steps\05_discover_media.cmd of the modular System Repair Toolkit v2.1.0.
+# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
+# scripts/verify_toolkit.mjs fails the build if they drift apart.
 
-foreach ($drv in ([IO.DriveInfo]::GetDrives() | Where-Object { $_.Name -match '^[D-Z]:\\$' })) {
-    $ltr = $drv.Name.Substring(0,2)
-    if (-not $drv.IsReady) {
-        Write-Log "  [Drive] $ltr (Type: $($drv.DriveType), Format: NOT_READY)"
-        continue
-    }
-    Write-Log "  [Drive] $ltr (Type: $($drv.DriveType), Format: $($drv.DriveFormat))"
+function Find-LocalMediaCandidate {
+    $foundMedia = $null; $foundType = $null; $foundSwm = $null; $swmPattern = $null
     $archSub = if ([Environment]::Is64BitOperatingSystem) { 'x64' } else { 'x86' }
-    if (-not $foundMedia) {
+    foreach ($drv in ([IO.DriveInfo]::GetDrives() | Where-Object { $_.Name -match '^[D-Z]:\\$' })) {
+        $ltr = $drv.Name.Substring(0,2)
+        if (-not $drv.IsReady) {
+            Write-LogOnly "  [Drive] $ltr ($($drv.DriveType), not ready)"
+            continue
+        }
+        Write-LogOnly "  [Drive] $ltr ($($drv.DriveType), $($drv.DriveFormat))"
+        if ($foundMedia) { continue }
+
         foreach ($cand in @(
             @{ Path = "$ltr\sources\install.wim";          Type = 'WIM' },
             @{ Path = "$ltr\sources\install.esd";          Type = 'ESD' },
@@ -38,47 +32,55 @@ foreach ($drv in ([IO.DriveInfo]::GetDrives() | Where-Object { $_.Name -match '^
             if (Test-Path -LiteralPath $cand.Path) {
                 $foundMedia = $cand.Path
                 $foundType  = $cand.Type
-                Write-Log "    [MATCH] Found $($cand.Path)"
+                Write-Log "    [FOUND] $($cand.Path)"
                 break
             }
         }
-        if (-not $foundMedia -and -not $foundSwm) {
-            foreach ($swm in @("$ltr\sources\install.swm", "$ltr\$archSub\sources\install.swm")) {
-                if (Test-Path -LiteralPath $swm) {
-                    $foundSwm   = $swm
-                    $swmPattern = Join-Path ([IO.Path]::GetDirectoryName($swm)) 'install*.swm'
-                    Write-Log "    [MATCH] Found split FAT32 WIM $swm"
-                    break
-                }
+        if ($foundMedia -or $foundSwm) { continue }
+
+        foreach ($swm in @("$ltr\sources\install.swm", "$ltr\$archSub\sources\install.swm")) {
+            if (Test-Path -LiteralPath $swm) {
+                $foundSwm   = $swm
+                $swmPattern = Join-Path ([IO.Path]::GetDirectoryName($swm)) 'install*.swm'
+                Write-Log "    [FOUND] Split image $swm"
+                break
             }
         }
     }
+    return [PSCustomObject]@{
+        MediaPath  = $foundMedia
+        MediaType  = $foundType
+        SwmPath    = $foundSwm
+        SwmPattern = $swmPattern
+    }
 }
 
-$selectedFile = $null
-$isSplitSwm   = $false
-if ($foundMedia) {
-    $ans = Read-TimedYesNo -Prompt "Use detected media ($foundMedia) as local DISM /RestoreHealth source?" -Label 'Local USB/ISO Media' -TimeoutSeconds 90 -Default 'N'
-    if ($ans -eq 'Y') { $selectedFile = $foundMedia }
-    elseif ($ans -eq 'CANCEL') {
-        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[STOPPED] Cancelled during media source selection.')
-    }
-} elseif ($foundSwm) {
-    $ans = Read-TimedYesNo -Prompt "Export an edition from split FAT32 USB ($foundSwm) to temp WIM on $env:SystemDrive?" -Label 'Split SWM Export' -TimeoutSeconds 90 -Default 'N'
-    if ($ans -eq 'Y') { $selectedFile = $foundSwm; $isSplitSwm = $true }
-    elseif ($ans -eq 'CANCEL') {
-        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[STOPPED] Cancelled during split USB media selection.')
-    }
-} else {
-    Write-Log '  [PASS] No USB/ISO installation media detected on D:-Z:; using online Windows Update.'
-}
+function Resolve-RepairSource {
+    $osLabel = $script:OsFamily
+    Write-Log "[Check 6/11] Looking for $osLabel USB or mounted ISO media on drives D: to Z:..."
+    $scan         = Find-LocalMediaCandidate
+    $selectedFile = $null
+    $isSplitSwm   = $false
 
-if ($selectedFile) {
-    Write-Log "  [Running] Get-WindowsImageCompat -ImagePath `"$selectedFile`""
+    if ($scan.MediaPath) {
+        $ans = Read-TimedYesNo -Prompt "Use $($scan.MediaPath) as the repair source instead of Windows Update?" -Label 'Local media' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -eq 'Y') { $selectedFile = $scan.MediaPath }
+        elseif ($ans -eq 'CANCEL') { Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] Cancelled while choosing the repair source.') }
+    } elseif ($scan.SwmPath) {
+        $ans = Read-TimedYesNo -Prompt "Export one edition from the split image $($scan.SwmPath) to a temporary file on $env:SystemDrive and use it?" -Label 'Split image' -TimeoutSeconds 90 -Default 'N'
+        if ($ans -eq 'Y') { $selectedFile = $scan.SwmPath; $isSplitSwm = $true }
+        elseif ($ans -eq 'CANCEL') { Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] Cancelled while choosing the repair source.') }
+    } else {
+        Write-Log '  [PASS] No install media found; Windows Update will be the repair source.'
+    }
+
+    if (-not $selectedFile) {
+        return [PSCustomObject]@{ UseLocalMedia = $false; DismSourceArg = $null }
+    }
+
     $images = @(Get-WindowsImageCompat -ImagePath $selectedFile)
     foreach ($img in $images) {
-        Write-Host ("    Index {0}: {1}" -f $img.ImageIndex, $img.ImageName)
-        Write-LogOnly ("    [Image] Index=$($img.ImageIndex) Name=$($img.ImageName)")
+        Write-Log ('    Index {0}: {1}' -f $img.ImageIndex, $img.ImageName)
     }
 
     $matchPattern = switch ($script:OsEdition) {
@@ -99,121 +101,107 @@ if ($selectedFile) {
         'EducationN'               { 'Education N' }
         default                    { [regex]::Escape($script:OsEdition) }
     }
+
     $defaultIdx = 1
-    $exactMatch = $false
-    foreach ($img in $images) {
-        if ($img.ImageName -match "(^|\s)($matchPattern)$") {
-            $defaultIdx = $img.ImageIndex
-            $exactMatch = $true
-            break
-        }
+    $matchedImg = $images | Where-Object { $_.ImageName -match "(^|\s)($matchPattern)$" } | Select-Object -First 1
+    if (-not $matchedImg) {
+        $matchedImg = $images | Where-Object { $_.ImageName -match "($matchPattern)" } | Select-Object -First 1
     }
-    if (-not $exactMatch) {
-        foreach ($img in $images) {
-            if ($img.ImageName -match "($matchPattern)") {
-                $defaultIdx = $img.ImageIndex
-                break
-            }
-        }
-    }
-    Write-Log "  [Auto-Match] Suggested index for $($script:OsEdition): $defaultIdx"
+    if ($matchedImg) { $defaultIdx = [int]$matchedImg.ImageIndex }
+    Write-Log "  [Match] Suggested index for $($script:OsEdition): $defaultIdx"
 
     $validIndices = @($images | ForEach-Object { [int]$_.ImageIndex })
-    $chosenIdx = Read-TimedIndex -Prompt 'Enter the Index number matching your Windows edition' -Label 'Media Image Index' -ValidIndices $validIndices -DefaultIndex $defaultIdx -TimeoutSeconds 90
+    $chosenIdx    = Read-TimedIndex -Prompt 'Index of the edition that matches this PC' -Label 'Image index' -ValidIndices $validIndices -DefaultIndex $defaultIdx -TimeoutSeconds 90
     if ($chosenIdx -lt 0) {
-        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @('[STOPPED] Cancelled during Windows media image index selection.')
+        Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] Cancelled while choosing the image index.')
     }
     if ($validIndices -notcontains $chosenIdx) {
-        Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-            "[ERROR] Invalid image index entered ($chosenIdx).",
-            "Valid indices for this media: $($validIndices -join ', ').",
-            'Re-run and select a valid image index.'
+        Show-RepairNotice -ExitCode 2 -Lines @(
+            "[STOPPED] Index $chosenIdx is not in this image.",
+            "Valid indexes: $($validIndices -join ', '). Run the script again and pick one of them."
         )
     }
-    $detail = Get-WindowsImageCompat -ImagePath $selectedFile -Index $chosenIdx
-    $spBuild = Get-Prop $detail 'SPBuild' 'N/A'
-    Write-Log "  [Selected Media] Index=$($detail.ImageIndex) | Name=$($detail.ImageName) | Version=$($detail.Version) | SPBuild=$spBuild"
 
-    $mismatch   = $false
-    $osBuildInt = 0
-    [void][int]::TryParse(($script:OsBuild -replace '[^0-9]',''), [ref]$osBuildInt)
+    $detail  = Get-WindowsImageCompat -ImagePath $selectedFile -Index $chosenIdx
+    $spBuild = Get-ToolkitSafeProperty $detail 'SPBuild' 'N/A'
+    Write-Log "  [Selected] Index $($detail.ImageIndex): $($detail.ImageName), version $($detail.Version), service pack build $spBuild"
+
+    $osBuildInt    = $script:OsBuildInt
     $mediaBuildInt = 0
     [version]$mediaVer = $null
-    if ([version]::TryParse("$($detail.Version)", [ref]$mediaVer)) {
-        $mediaBuildInt = $mediaVer.Build
-    }
-    $buildDiffers = $false
+    if ([version]::TryParse("$($detail.Version)", [ref]$mediaVer)) { $mediaBuildInt = $mediaVer.Build }
+
+    # Builds that share one servicing branch through an enablement package
+    $branches = @(@(18362, 18363), @(19041, 19045), @(22621, 22631), @(26100, 26200))
+    $buildDiffers     = $false
     $sharedEnablement = $false
-    if ($osBuildInt -gt 0) {
-        if ($mediaBuildInt -gt 0) {
-            if ($mediaBuildInt -ne $osBuildInt) {
-                $win10v19Shared = ($osBuildInt -ge 18362 -and $osBuildInt -le 18363 -and $mediaBuildInt -ge 18362 -and $mediaBuildInt -le 18363)
-                $win10Shared    = ($osBuildInt -ge 19041 -and $osBuildInt -le 19045 -and $mediaBuildInt -ge 19041 -and $mediaBuildInt -le 19045)
-                $win11Shared    = ($osBuildInt -ge 22621 -and $osBuildInt -le 22631 -and $mediaBuildInt -ge 22621 -and $mediaBuildInt -le 22631)
-                if ($win10v19Shared -or $win10Shared -or $win11Shared) {
-                    $sharedEnablement = $true
-                } else {
-                    $buildDiffers = $true
-                }
-            }
-        } else {
-            $buildDiffers = ("$($detail.Version)" -notlike "*$osBuildInt*")
+    if ($osBuildInt -gt 0 -and $mediaBuildInt -gt 0 -and $mediaBuildInt -ne $osBuildInt) {
+        foreach ($b in $branches) {
+            if ($osBuildInt -ge $b[0] -and $osBuildInt -le $b[1] -and $mediaBuildInt -ge $b[0] -and $mediaBuildInt -le $b[1]) { $sharedEnablement = $true }
         }
+        if (-not $sharedEnablement) { $buildDiffers = $true }
+    } elseif ($osBuildInt -gt 0 -and $mediaBuildInt -eq 0) {
+        $buildDiffers = ("$($detail.Version)" -notlike "*$osBuildInt*")
     }
+
     if ($sharedEnablement) {
-        Write-Log "  [INFO] Shared enablement-package servicing branch matched (Media build $mediaBuildInt vs OS build $osBuildInt)."
-        Write-Log '         Base WIM is branch-compatible; if DISM reports 0x800f081f due to newer cumulative updates, use refreshed media or Windows Update.'
+        Write-Log "  [INFO] Media build $mediaBuildInt and installed build $osBuildInt share one servicing branch (enablement package)."
+        Write-Log '         If DISM still reports 0x800F081F, the media is older than the installed updates: use newer media or Windows Update.'
     }
+
+    $mismatch = $false
     if ($buildDiffers) {
         $mismatch = $true
-        Write-Log "  [SANITY WARN] Media version ($($detail.Version)) differs from installed build ($($script:OsBuild))!"
-        if (($osBuildInt -ge 22000 -and $mediaBuildInt -gt 0 -and $mediaBuildInt -lt 22000) -or ($osBuildInt -lt 22000 -and $mediaBuildInt -ge 22000)) {
-            Write-Log '  [OS FAMILY MISMATCH] Selected media and installed OS are different Windows generations (Windows 10 vs Windows 11)!'
+        Write-Log "  [WARN] Media version $($detail.Version) does not match installed build $($script:OsBuild)."
+        if (($osBuildInt -ge 22000 -and $mediaBuildInt -gt 0 -and $mediaBuildInt -lt 22000) -or ($osBuildInt -gt 0 -and $osBuildInt -lt 22000 -and $mediaBuildInt -ge 22000)) {
+            Write-Log '  [WARN] The media and the installed system are different Windows generations (Windows 10 and Windows 11).'
         }
-        if ($osBuildInt -ge 26100) {
-            Write-Log '  [24H2/25H2/26H2 NOTE] Windows 11 24H2/25H2/26H2 use checkpoint cumulative updates; an older base ISO may trigger 0x800f081f/0x800f0915.'
-        }
+    }
+    if ($osBuildInt -ge 26100) {
+        Write-Log '  [NOTE] Windows 11 24H2 and later use checkpoint cumulative updates; media older than the installed update level can fail with 0x800F081F or 0x800F0915.'
     }
     if ($script:OsEdition -match 'Enterprise|Education|IoT' -and $detail.ImageName -notmatch 'Enterprise|Education|Business|IoT') {
         $mismatch = $true
-        Write-Log "  [SANITY WARN] Installed edition ($($script:OsEdition)) differs from selected media ($($detail.ImageName))!"
+        Write-Log "  [WARN] Installed edition $($script:OsEdition) is not in the selected image ($($detail.ImageName))."
     }
     if ($mismatch) {
-        $ans = Read-TimedYesNo -Prompt "Media differs from installed Windows ($($script:OsEdition) / $($script:OsBuild)). Use anyway?" -Label 'Media Mismatch' -TimeoutSeconds 90 -Default 'N'
-        if ($ans -ne 'Y') {
-            Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-                '[STOPPED] Aborted due to Windows media edition/build mismatch.',
-                "Installed: $($script:OsName) ($($script:OsEdition), Build $($script:OsBuild))",
-                "Selected : $($detail.ImageName) (Version $($detail.Version))",
-                "Use matching $osLabel media or run online Windows Update mode."
+        $ok = Confirm-RiskyStep -Word 'CONTINUE' -Prompt 'Repair from media that does not match this PC?' -Details @(
+            "Installed: $($script:OsName) ($($script:OsEdition), build $($script:OsBuild))",
+            "Selected : $($detail.ImageName) (version $($detail.Version))",
+            'Mismatched media usually fails with 0x800F081F and can install wrong file versions.'
+        )
+        if (-not $ok) {
+            Show-RepairNotice -ExitCode 2 -Lines @(
+                '[STOPPED] The selected media does not match the installed Windows.',
+                "Use matching $osLabel media, or run again without media to use Windows Update."
             )
         }
     }
 
     if ($isSplitSwm) {
         $sysDriveLtr = $env:SystemDrive.Substring(0,1)
-        $freeGb = [int][Math]::Floor((Get-PSDrive -Name $sysDriveLtr -PSProvider FileSystem).Free / 1GB)
-        Write-Log "  [Disk Check] Free space on $env:SystemDrive before .swm export: $freeGb GB (8 GB recommended)."
+        $freeGb      = [int][Math]::Floor((Get-PSDrive -Name $sysDriveLtr -PSProvider FileSystem).Free / 1GB)
+        Write-Log "  [Disk] $freeGb GB free on $env:SystemDrive (8 GB recommended for the export)."
         if ($freeGb -lt 8) {
-            $ans = Read-TimedYesNo -Prompt "Low disk space ($freeGb GB free) for temp WIM export. Continue anyway?" -Label 'Low-Space SWM Export' -TimeoutSeconds 90 -Default 'N'
+            $ans = Read-TimedYesNo -Prompt "Only $freeGb GB free for the temporary image. Continue anyway?" -Label 'Low space for export' -TimeoutSeconds 90 -Default 'N'
             if ($ans -ne 'Y') {
-                Show-RepairNotice -IsElevated -ExitCode 1 -Lines @(
-                    "[STOPPED] Insufficient disk space ($freeGb GB free) for split USB export.",
-                    "Free at least 8 GB on $env:SystemDrive or run online Windows Update mode."
+                Show-RepairNotice -ExitCode 2 -Lines @(
+                    "[STOPPED] Not enough free space ($freeGb GB) to export the split image.",
+                    "Free at least 8 GB on $env:SystemDrive, or run again without media to use Windows Update."
                 )
             }
         }
         $script:TempWim = "$env:SystemRoot\Temp\dism_usb_source.wim"
         Remove-TempWim
         $script:TempWim = "$env:SystemRoot\Temp\dism_usb_source.wim"
-        Update-RepairProgress -Stage 'Tier 2: Exporting Split WIM' -Operation 'Exporting FAT32 install.swm to temporary WIM' -Percent 20
-        Write-Log "  [Running] dism.exe /Export-Image /SourceImageFile:`"$selectedFile`" /SWMFile:`"$swmPattern`" /SourceIndex:$chosenIdx /DestinationImageFile:`"$($script:TempWim)`" /CheckIntegrity"
-        & "$env:SystemRoot\System32\dism.exe" /Export-Image "/SourceImageFile:$selectedFile" "/SWMFile:$swmPattern" "/SourceIndex:$chosenIdx" "/DestinationImageFile:$($script:TempWim)" /CheckIntegrity
-        if ($LASTEXITCODE -ne 0) { Invoke-DismFailure -Code $LASTEXITCODE }
+        $exportArgs = '/English /Export-Image /SourceImageFile:"{0}" /SWMFile:"{1}" /SourceIndex:{2} /DestinationImageFile:"{3}" /CheckIntegrity' -f $selectedFile, $scan.SwmPattern, $chosenIdx, $script:TempWim
+        $exp = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\dism.exe" -Arguments $exportArgs -Activity 'Exporting the split image'
+        if ($exp.ExitCode -ne 0) { Invoke-DismFailure -Code $exp.ExitCode }
         $dismSourceArg = "/Source:WIM:$($script:TempWim):1"
     } else {
-        $dismSourceArg = "/Source:${foundType}:${selectedFile}:${chosenIdx}"
+        $dismSourceArg = "/Source:$($scan.MediaType):${selectedFile}:${chosenIdx}"
     }
-    $useLocalMedia = $true
-    Write-Log "  [PASS] Configured offline DISM source: $dismSourceArg /LimitAccess"
+
+    Write-Log "  [PASS] Repair source: $dismSourceArg /LimitAccess"
+    return [PSCustomObject]@{ UseLocalMedia = $true; DismSourceArg = $dismSourceArg }
 }

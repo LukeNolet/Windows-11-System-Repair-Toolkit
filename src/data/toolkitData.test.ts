@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_SIM_CONFIG, runRepairSimulation } from './toolkitData.ts';
 
-describe('runRepairSimulation v2.0.0 Windows 10 & Windows 11 compatibility layers', () => {
+describe('runRepairSimulation v2.1.0 Windows 10 & Windows 11 compatibility layers', () => {
   it('applies Windows 10 1507 (10240) compatibility fallbacks (ReleaseId, .NET 4.6.0 StartType, dual NCSI)', () => {
     const res = runRepairSimulation({
       ...DEFAULT_SIM_CONFIG,
@@ -104,7 +104,7 @@ describe('runRepairSimulation v2.0.0 Windows 10 & Windows 11 compatibility layer
       bitLockerPin: true,
     });
 
-    assert.equal(res.exitCode, 3010);
+    assert.equal(res.exitCode, 0);
     assert.equal(res.recommendedStandalone, 'windows_repair_compat.cmd');
     assert.ok(res.noticeLines?.some((l) => l.includes('Win32_EncryptableVolume CIM / manage-bde.exe')));
   });

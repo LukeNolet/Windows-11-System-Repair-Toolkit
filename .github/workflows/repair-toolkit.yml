@@ -1,0 +1,40 @@
+# Checks specific to this repository. The shared launcher checks are in verify-toolkit.yml.
+name: Repair toolkit checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  parity:
+    name: Parity of the three editions
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Shared components, function parity, main block, forbidden patterns
+        run: node scripts/verify_toolkit.mjs
+
+  behaviour:
+    name: Read-only behaviour tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Windows PowerShell 5.1 (64-bit)
+        shell: cmd
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-RepairToolkit.ps1
+      - name: Windows PowerShell 5.1 (32-bit)
+        if: always()
+        shell: cmd
+        run: '%SystemRoot%\SysWOW64\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-RepairToolkit.ps1'
+      - name: PowerShell 7
+        if: always()
+        shell: cmd
+        run: pwsh.exe -NoProfile -ExecutionPolicy Bypass -File tests\Test-RepairToolkit.ps1

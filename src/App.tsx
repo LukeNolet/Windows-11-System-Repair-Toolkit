@@ -24,7 +24,7 @@ export default function App() {
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <div className="font-mono text-xs font-medium uppercase tracking-wider text-[#0842A0]">
-                RELEASE v2.0.0 · SPLIT STANDALONE (25H2+ &amp; 24H2/WIN 10 COMPAT) · UNIVERSAL MODULAR · PS 5.0/5.1 &amp; 7.x
+                RELEASE v2.1.0 · MAIN (25H2+) &amp; COMPAT (WIN 10, WIN 11 24H2 AND OLDER) · MODULAR · POWERSHELL 5.1 &amp; 7
               </div>
               <h1 className="mt-2 font-display text-3xl font-bold tracking-tight text-[#111827] sm:text-4xl">
                 Windows 10 &amp; 11 System Repair Toolkit

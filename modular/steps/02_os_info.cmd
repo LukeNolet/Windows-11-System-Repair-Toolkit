@@ -1,65 +1,43 @@
 @echo off
 setlocal EnableExtensions
-echo [INFO] steps\02_os_info.cmd - Installed OS Edition/Build Detection
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
-echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
+echo [INFO] steps\02_os_info.cmd - Installed Windows edition, build and free memory
+echo [INFO] This is a module of modular\windows11_repair.cmd and does nothing on its own.
+echo [INFO] Run modular\windows11_repair.cmd instead.
 echo.
 pause
 exit /b 1
 #===PS1_START===
-$script:OsName     = ''
-$script:OsEdition  = ''
-$script:OsVersion  = ''
-$script:OsBuild    = ''
-$script:OsBuildInt = 0
-$script:OsUbr      = ''
-$script:OsType     = ''
-$script:OsFamily   = 'Windows 10/11'
+# Module steps\02_os_info.cmd of the modular System Repair Toolkit v2.1.0.
+# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
+# scripts/verify_toolkit.mjs fails the build if they drift apart.
 
-# System Info: Current installed Windows edition, version, build, UBR (Win 10 1507+ & Win 11 21H2-26H2)
-Write-Log '[System Info] Detecting installed Windows edition and build...'
-$cv        = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
-$osCim     = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue
-$osCaption = "$(Get-Prop $osCim 'Caption')".Trim()
-$script:OsName    = if ($osCaption) { $osCaption } else { "$(Get-Prop $cv 'ProductName' 'Windows')" }
-$script:OsEdition = "$(Get-Prop $cv 'EditionID')"
-$dispVer          = "$(Get-Prop $cv 'DisplayVersion')".Trim()
-$relId            = "$(Get-Prop $cv 'ReleaseId')".Trim()
-$verSource        = 'DisplayVersion'
-if ($dispVer) {
-    $script:OsVersion = $dispVer
-} elseif ($relId) {
-    $script:OsVersion = $relId
-    $verSource        = 'ReleaseId (Win 10 1507-2004 / LTSC)'
-} else {
-    $script:OsVersion = 'N/A'
-    $verSource        = 'Unavailable'
-}
-$curBuild = "$(Get-Prop $cv 'CurrentBuild')".Trim()
-if (-not $curBuild) { $curBuild = "$(Get-Prop $cv 'CurrentBuildNumber')".Trim() }
-$script:OsBuild   = $curBuild
-$bParsed          = 0
-if ([int]::TryParse(($script:OsBuild -replace '[^0-9]',''), [ref]$bParsed)) {
-    $script:OsBuildInt = $bParsed
-}
-$ubrVal           = Get-Prop $cv 'UBR' $null
-$script:OsUbr     = if ($null -ne $ubrVal -and "$ubrVal" -ne '') { "$ubrVal" } else { 'N/A' }
-$script:OsType    = "$(Get-Prop $cv 'InstallationType')"
-if ($script:OsBuildInt -ge 22000) {
-    $script:OsFamily = 'Windows 11'
-} elseif ($script:OsBuildInt -ge 10240) {
-    $script:OsFamily = 'Windows 10'
-} else {
-    $script:OsFamily = 'Windows'
-}
+function Get-InstalledOsInfo {
+    Write-Log '[System Info] Reading the installed Windows edition, build and memory...'
+    $os = Get-ToolkitOsInfo
+    $osCim = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue
+    $caption = "$(Get-ToolkitSafeProperty $osCim 'Caption')".Trim()
 
-Write-Log "  OS Family        : $($script:OsFamily)"
-Write-Log "  OS Name          : $($script:OsName)"
-Write-Log "  EditionID        : $($script:OsEdition)"
-Write-Log "  Version          : $($script:OsVersion) [$verSource]"
-Write-Log "  CurrentBuild     : $($script:OsBuild) (UBR: $($script:OsUbr))"
-Write-Log "  InstallationType : $($script:OsType)"
-if ($script:OsEdition -match 'Enterprise|Education|IoT') {
-    Write-Log "  [SANITY NOTE] Business/Enterprise/LTSC/Education edition detected ($($script:OsEdition))."
-    Write-Log "                Standard Home/Pro consumer USBs do NOT contain $($script:OsEdition) source files."
+    $script:OsName     = if ($caption) { $caption } else { $os.ProductName }
+    $script:OsEdition  = "$($os.EditionId)"
+    $script:OsVersion  = if ($os.DisplayVersion) { "$($os.DisplayVersion)" } else { 'N/A' }
+    $script:OsBuildInt = [int]$os.Build
+    $script:OsBuild    = "$($os.Build)"
+    $script:OsUbr      = if ($os.Ubr -ge 0) { "$($os.Ubr)" } else { 'N/A' }
+    $script:OsType     = "$($os.InstallationType)"
+    $script:OsFamily   = if ($os.Family -eq 'Windows Server') { 'Windows Server' } elseif ($script:OsBuildInt -ge 22000) { 'Windows 11' } else { 'Windows 10' }
+
+    Write-Log "  OS family        : $($script:OsFamily)"
+    Write-Log "  OS name          : $($script:OsName)"
+    Write-Log "  EditionID        : $($script:OsEdition)"
+    Write-Log "  Version          : $($script:OsVersion)"
+    Write-Log "  Build            : $($os.FullBuild) ($($os.Architecture))"
+    Write-Log "  InstallationType : $($script:OsType)"
+    if ($script:OsFamily -eq 'Windows Server') {
+        Write-Log '  [NOTE] Windows Server detected. The toolkit is written for Windows 10 and 11 clients; the DISM and SFC steps are the same.'
+    }
+    if ($script:OsEdition -match 'Enterprise|Education|IoT') {
+        Write-Log "  [NOTE] $($script:OsEdition): consumer Home/Pro USB media does not contain this edition."
+    }
+    $mem = Test-ToolkitFreeMemory -MinimumMB 1024 -RecommendedMB 2048 -Purpose 'DISM and SFC'
+    Write-LogOnly "  Memory           : $($mem.Level) - $($mem.Message)"
 }

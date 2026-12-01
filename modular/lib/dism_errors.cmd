@@ -1,68 +1,69 @@
 @echo off
 setlocal EnableExtensions
-echo [INFO] lib\dism_errors.cmd - DISM/CBS HRESULT Decoder & Log Tail
-echo [INFO] Reusable CMD/PowerShell 5.1 subroutine module.
-echo [INFO] Run windows11_repair.cmd (or dot-source this module from your own script).
+echo [INFO] lib\dism_errors.cmd - DISM exit code explanations and dism.log tail
+echo [INFO] This is a module of modular\windows11_repair.cmd and does nothing on its own.
+echo [INFO] Run modular\windows11_repair.cmd instead.
 echo.
 pause
 exit /b 1
 #===PS1_START===
+# Module lib\dism_errors.cmd of the modular System Repair Toolkit v2.1.0.
+# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
+# scripts/verify_toolkit.mjs fails the build if they drift apart.
+
 function Invoke-DismFailure {
-    param([int]$Code)
-    Write-Log "[ERROR] DISM failed with exit code $Code. Extracting last 20 lines of dism.log..."
+    param([Parameter(Mandatory)][int]$Code)
+    $hex = '0x{0:x8}' -f $Code
+    Write-Log "[ERROR] DISM failed with exit code $Code ($hex). The last 20 lines of dism.log are copied to the session log."
     $dismLog = "$env:SystemRoot\Logs\DISM\dism.log"
     if (Test-Path -LiteralPath $dismLog) {
-        Get-Content -LiteralPath $dismLog -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object {
-            Write-LogOnly "  [dism.log] $_"
-        }
+        Get-Content -LiteralPath $dismLog -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object { Write-LogOnly "  [dism.log] $_" }
     }
-
-    $osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows 10/11' }
+    $osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
     $recStep = if ($script:OsBuildInt -ge 22621) {
-        'If persistent, use Settings -> System -> Recovery -> Fix problems using Windows Update (Win 11 22H2+) or an in-place repair upgrade.'
+        'If it keeps failing, use Settings > System > Recovery > Fix problems using Windows Update, or an in-place repair upgrade.'
     } else {
-        "If persistent, perform an in-place repair upgrade using matching $osLabel ISO media (keeps files and apps)."
+        "If it keeps failing, run an in-place repair upgrade from matching $osLabel ISO media (keeps files and apps)."
     }
-
+    $media = "Attach $osLabel USB/ISO media of the same edition and build, run again, and choose it as the repair source."
     $map = @{
-        '-2146498529' = @('0x800f081f / CBS_E_SOURCE_MISSING', 'DISM could not locate clean replacement source files (WSUS or mismatched media build).', "Attach matching $osLabel USB/ISO media for your exact OS edition/build and re-run.", 'Check Group Policy for optional component installation / WSUS settings.')
-        '-2146498298' = @('0x800f0906 / CBS_E_DOWNLOAD_FAILURE', 'Unable to download repair payload from Windows Update (firewall, proxy, or offline).', "Check internet/proxy/firewall access, or attach matching $osLabel USB/ISO media.", 'Re-run in Local media mode (/LimitAccess) to repair completely offline.')
-        '-2146498297' = @('0x800f0907 / CBS_E_GROUPPOLICY_DISALLOWED', 'Group Policy blocked DISM from downloading repair files from Windows Update.', "Attach matching $osLabel USB/ISO media and re-run in Local mode.", 'Inspect HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU (UseWUServer).')
-        '-2146498220' = @('0x800f0954 / WSUS_REPAIR_SOURCE_BLOCKED', 'WSUS (UseWUServer=1) is active and lacks optional component / image repair payload files.', "Attach matching $osLabel USB/ISO media and re-run in Local mode (/LimitAccess).", 'Or enable Group Policy "Specify settings for optional component installation and component repair" (RepairContentServerSource=2).')
-        '-2146498283' = @('0x800f0915 / CBS_E_REPAIR_FAILED', 'DISM could not locate valid repair content for severe component store corruption.', "Attach matching $osLabel USB/ISO media (same build/patch level) and re-run.", $recStep)
-        '-2146498270' = @('0x800f0922 / CBS_E_INSTALLERS_FAILED', 'Advanced installer or servicing transaction failed (low EFI space or VPN/AV block).', 'Verify free space on the EFI/System Reserved partition and pause third-party AV/VPN.', 'Inspect %SystemRoot%\Logs\CBS\CBS.log for the failing installer or package.')
-        '-2146498511' = @('0x800f0831 / CBS_E_STORE_CORRUPTION', 'Component store is missing a manifest or prerequisite update package.', 'Search CBS.log for 0x800f0831 to identify the missing KB package.', 'Install the missing KB from Microsoft Update Catalog or run an in-place repair upgrade.')
-        '-2147010815' = @('0x80073701 / ERROR_SXS_ASSEMBLY_MISSING', 'Referenced WinSxS assembly is missing from the component store.', 'Search CBS.log for SXS_ASSEMBLY_MISSING to identify the missing component.', "Retry with matching $osLabel USB/ISO media or perform an in-place repair upgrade.")
-        '14081'       = @('0x80073701 / ERROR_SXS_ASSEMBLY_MISSING', 'Referenced WinSxS assembly is missing from the component store.', 'Search CBS.log for SXS_ASSEMBLY_MISSING to identify the missing component.', "Retry with matching $osLabel USB/ISO media or perform an in-place repair upgrade.")
-        '-2147010798' = @('0x80073712 / ERROR_SXS_COMPONENT_STORE_CORRUPT', 'WinSxS component store metadata is damaged.', 'Run DISM /Online /Cleanup-Image /StartComponentCleanup, then retry with matching media.', 'If corruption remains, perform an in-place repair upgrade (keeps files and apps).')
-        '14098'       = @('0x80073712 / ERROR_SXS_COMPONENT_STORE_CORRUPT', 'WinSxS component store metadata is damaged.', 'Run DISM /Online /Cleanup-Image /StartComponentCleanup, then retry with matching media.', 'If corruption remains, perform an in-place repair upgrade (keeps files and apps).')
-        '1726'        = @('0x800706be / RPC_S_CALL_FAILED', 'RPC call to TrustedInstaller failed (service crash or EDR/AV interference).', 'Check Event Logs for TrustedInstaller crashes and test EDR/AV exclusions.', 'Reboot the PC and retry DISM /RestoreHealth.')
-        '-2147023170' = @('0x800706be / RPC_S_CALL_FAILED', 'RPC call to TrustedInstaller failed (service crash or EDR/AV interference).', 'Check Event Logs for TrustedInstaller crashes and test EDR/AV exclusions.', 'Reboot the PC and retry DISM /RestoreHealth.')
-        '112'         = @('0x80070070 / ERROR_DISK_FULL', "Insufficient free disk space on $env:SystemDrive to stage repair files.", "Free 5-10 GB on $env:SystemDrive and run DISM /StartComponentCleanup.", 'Re-run this repair script after freeing disk space.')
-        '-2147024784' = @('0x80070070 / ERROR_DISK_FULL', "Insufficient free disk space on $env:SystemDrive to stage repair files.", "Free 5-10 GB on $env:SystemDrive and run DISM /StartComponentCleanup.", 'Re-run this repair script after freeing disk space.')
-        '1392'        = @('0x570 / ERROR_FILE_CORRUPT', 'File or directory on disk is corrupted and unreadable.', "Run chkdsk $env:SystemDrive /f and reboot to repair NTFS corruption first.", 'After chkdsk completes cleanly, re-run this repair script.')
-        '50'          = @('0x32 / ERROR_NOT_SUPPORTED', 'DISM /Online is not supported in WinPE or when MiniNT registry key exists.', "Boot into normal $osLabel, or use offline DISM /Image:C:\ in WinPE.", 'Inspect HKLM\SYSTEM\CurrentControlSet\Control\MiniNT.')
-        '87'          = @('0x57 / ERROR_INVALID_PARAMETER', 'Invalid DISM command-line option or malformed /Source path.', 'Verify the USB/ISO media path and index (Get-WindowsImage / dism /Get-WimInfo) and check dism.log.', 'Confirm you are running native 64-bit PowerShell 5.0/5.1 / System32\dism.exe.')
-        '5'           = @('0x80070005 / E_ACCESSDENIED', 'Access denied to system files, CBS store, or USB/ISO media source.', 'Verify Administrator elevation, Read permissions on media, and AV/EDR tamper protection.', 'Inspect %SystemRoot%\Logs\DISM\dism.log for the blocked path.')
-        '-2147024891' = @('0x80070005 / E_ACCESSDENIED', 'Access denied to system files, CBS store, or USB/ISO media source.', 'Verify Administrator elevation, Read permissions on media, and AV/EDR tamper protection.', 'Inspect %SystemRoot%\Logs\DISM\dism.log for the blocked path.')
+        '0x800f081f' = @('0x800F081F CBS_E_SOURCE_MISSING', 'DISM could not find the source files it needs (Windows Update blocked, WSUS, or media of a different build).', $media, 'Check the Group Policy "Specify settings for optional component installation and component repair".')
+        '0x800f0906' = @('0x800F0906 CBS_E_DOWNLOAD_FAILURE', 'Repair files could not be downloaded from Windows Update (offline, proxy or firewall).', 'Check internet, proxy and firewall access.', $media)
+        '0x800f0907' = @('0x800F0907', 'Group Policy stopped DISM from downloading repair files from Windows Update.', $media, 'Review HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU (UseWUServer) and the component repair policy.')
+        '0x800f0954' = @('0x800F0954', 'The PC is managed by WSUS, which does not hold the repair files DISM asked for.', $media, 'Or enable the Group Policy "Specify settings for optional component installation and component repair" with "Download repair content and optional features directly from Windows Update" (RepairContentServerSource=2).')
+        '0x800f0915' = @('0x800F0915', 'DISM could not find repair content that matches this build.', $media, $recStep)
+        '0x800f0922' = @('0x800F0922 CBS_E_INSTALLERS_FAILED', 'A servicing installer failed (often low space on the EFI System Partition, or VPN / antivirus interference).', 'Check free space on the EFI System Partition and pause third-party antivirus or VPN software.', "Look in $env:SystemRoot\Logs\CBS\CBS.log for the installer that failed.")
+        '0x800f0831' = @('0x800F0831 CBS_E_STORE_CORRUPTION', 'The component store is missing a manifest or a prerequisite update package.', 'Search CBS.log for 0x800f0831 to find the missing KB.', 'Install that KB from the Microsoft Update Catalog, or run an in-place repair upgrade.')
+        '0x80073701' = @('0x80073701 ERROR_SXS_ASSEMBLY_MISSING', 'A component the store refers to could not be found.', 'Search CBS.log for ERROR_SXS_ASSEMBLY_MISSING to find the component.', $media)
+        '0x00003701' = @('0x80073701 ERROR_SXS_ASSEMBLY_MISSING', 'A component the store refers to could not be found.', 'Search CBS.log for ERROR_SXS_ASSEMBLY_MISSING to find the component.', $media)
+        '0x80073712' = @('0x80073712 ERROR_SXS_COMPONENT_STORE_CORRUPT', 'The component store is in an inconsistent state.', $media, $recStep)
+        '0x00003712' = @('0x80073712 ERROR_SXS_COMPONENT_STORE_CORRUPT', 'The component store is in an inconsistent state.', $media, $recStep)
+        '0x800706be' = @('0x800706BE RPC_S_CALL_FAILED', 'The call to the TrustedInstaller service failed (service crash, or antivirus / EDR interference).', 'Check Event Viewer for TrustedInstaller errors and test with antivirus paused.', 'Restart the PC and run the repair again.')
+        '0x000006be' = @('0x800706BE RPC_S_CALL_FAILED', 'The call to the TrustedInstaller service failed (service crash, or antivirus / EDR interference).', 'Check Event Viewer for TrustedInstaller errors and test with antivirus paused.', 'Restart the PC and run the repair again.')
+        '0x80070070' = @('0x80070070 ERROR_DISK_FULL', "Not enough free space on $env:SystemDrive to stage repair files.", "Free 5 to 10 GB on $env:SystemDrive.", 'Run the repair again.')
+        '0x00000070' = @('0x80070070 ERROR_DISK_FULL', "Not enough free space on $env:SystemDrive to stage repair files.", "Free 5 to 10 GB on $env:SystemDrive.", 'Run the repair again.')
+        '0x00000570' = @('0x570 ERROR_FILE_CORRUPT', 'A file or folder on the disk is corrupt and unreadable.', "Run chkdsk $env:SystemDrive /f and restart to repair the file system first.", 'When chkdsk finishes cleanly, run the repair again.')
+        '0x00000032' = @('0x32 ERROR_NOT_SUPPORTED', 'DISM /Online is not supported here (Windows PE, or the MiniNT registry key is present).', "Boot into normal $osLabel, or use DISM /Image: from Windows PE.", 'Check HKLM\SYSTEM\CurrentControlSet\Control\MiniNT.')
+        '0x00000057' = @('0x57 ERROR_INVALID_PARAMETER', 'A DISM option or the /Source path was not valid.', 'Check the media path and image index (dism /Get-WimInfo) and dism.log.', 'Make sure the 64-bit System32\dism.exe is used.')
+        '0x80070005' = @('0x80070005 E_ACCESSDENIED', 'Access was denied to system files, the component store or the repair media.', 'Confirm the script runs as Administrator and the media is readable; check antivirus tamper protection.', "Look in $env:SystemRoot\Logs\DISM\dism.log for the blocked path.")
+        '0x00000005' = @('0x80070005 E_ACCESSDENIED', 'Access was denied to system files, the component store or the repair media.', 'Confirm the script runs as Administrator and the media is readable; check antivirus tamper protection.', "Look in $env:SystemRoot\Logs\DISM\dism.log for the blocked path.")
     }
-
-    $key = "$Code"
-    if ($map.ContainsKey($key)) {
-        $info = $map[$key]
-        Show-RepairNotice -IsElevated -ExitCode $Code -Lines @(
-            "[ERROR] DISM failed with Code $Code ($($info[0])).",
-            "Cause: $($info[1])",
-            "Next Step 1: $($info[2])",
-            "Next Step 2: $($info[3])",
-            "Logs: $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log"
-        )
-    } else {
-        Show-RepairNotice -IsElevated -ExitCode $Code -Lines @(
-            "[ERROR] DISM failed with Code $Code.",
-            'Cause: Unmapped DISM/CBS error code.',
-            "Next Step 1: Inspect $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log.",
-            "Next Step 2: Attach matching $osLabel USB/ISO media and re-run, or perform an in-place repair upgrade."
+    $logs = "Logs: $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log"
+    if ($map.ContainsKey($hex)) {
+        $info = $map[$hex]
+        Show-RepairNotice -ExitCode 3 -Lines @(
+            "[ERROR] DISM failed: $($info[0]) (exit code $Code).",
+            "Cause      : $($info[1])",
+            "Next step 1: $($info[2])",
+            "Next step 2: $($info[3])",
+            $logs
         )
     }
+    Show-RepairNotice -ExitCode 3 -Lines @(
+        "[ERROR] DISM failed with exit code $Code ($hex).",
+        'Cause      : This code is not in the built-in list.',
+        'Next step 1: Read the end of dism.log and CBS.log for the failing component.',
+        "Next step 2: $recStep",
+        $logs
+    )
 }

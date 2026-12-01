@@ -1,291 +1,230 @@
-# Windows 10 | Windows 11 System Repair Toolkit
+# Windows 10 and Windows 11 System Repair Toolkit
 
-![Windows 10](https://img.shields.io/badge/Windows%2010-All%20Builds%20(1507--22H2%20%2B%20LTSC)-0078D4?style=flat-square&logo=windows)
-![Windows 11](https://img.shields.io/badge/Windows%2011-All%20Builds%20(21H2--26H2%20%2B%20LTSC)-0078D4?style=flat-square&logo=windows)
-![PowerShell](https://img.shields.io/badge/PowerShell-5.0%20%2F%205.1%20%2F%207%20Auto--Detect-5391FE?style=flat-square&logo=powershell)
-![ASCII CRLF](https://img.shields.io/badge/Encoding-Pure%20ASCII%20CRLF-2E7D32?style=flat-square)
-![Version](https://img.shields.io/badge/Release-v2.0.0-0B57D0?style=flat-square)
+Repair scripts for Windows 10 and Windows 11 that check the PC first, then run
+**DISM** (`CheckHealth`, `ScanHealth`, `RestoreHealth`) and the **System File Checker**
+(`sfc /scannow`). Each script is a single `.cmd` file with PowerShell inside: double-click
+it, accept the administrator prompt, and follow the steps on screen. Nothing that changes
+the system runs until you type a confirmation word such as `REPAIR`.
 
-A hardened, pure-ASCII CRLF CMD/PowerShell system repair suite supporting **all builds of Windows 10 (1507–22H2 + LTSB/LTSC 2015–2021) and Windows 11 (21H2–26H2 + LTSC 2024 & Insider/future builds)**—packaged as **two purpose-built standalone scripts** plus a **universal 23-file modular suite** (`modular/`):
+- Works on Windows 10 (1607 and later, LTSB/LTSC included) and Windows 11 (21H2 to 26H2).
+- Runs on Windows PowerShell 5.1, or PowerShell 7 when it is installed.
+- Repairs from Windows Update, or from matching Windows USB or ISO media.
+- Shows a live status line, the elapsed time and the current step, so you can see it is
+  still working during long DISM and SFC phases.
+- Writes a session log and ends with a summary and a clear exit code.
 
-| Script Package | Target OS Builds | Role & Highlights |
+Current version: **2.1.0** ([CHANGELOG.md](CHANGELOG.md)). License: [MIT](LICENSE).
+
+## Which file to run
+
+| File | Use it on | Notes |
 | :--- | :--- | :--- |
-| **`windows11_repair.cmd`** | **Windows 11 25H2 & Newer** (`Build >= 26200`, 25H2 / 26H2 / `26300+`) | Streamlined primary standalone script for modern Windows 11 builds. Automatically detects Windows 11 24H2 or older (`Build < 26200`) and hands off cleanly to sibling `windows_repair_compat.cmd` with all CLI flags preserved. |
-| **`windows_repair_compat.cmd`** | **Windows 11 24H2 & Older + All Windows 10** (`Build 10240–26100`, 1507–22H2 + LTSB/LTSC 2015–2024) | Dedicated compatibility standalone script carrying every legacy fallback layer (`ReleaseId`, `CurrentBuildNumber`, `.NET 4.6.0` `ServiceController.StartType`, dual NCSI, `x86`/`x64` USB scan, shared enablement branches). |
-| **`modular/windows11_repair.cmd`** | **Universal Windows 10 & Windows 11** (`Build 10240–26300+`) | Complete 23-file modular suite (`11 lib\` + `11 steps\` + root orchestrator) combining modern 25H2+/26H2+ checks and all pre-25H2/Windows 10 compatibility layers in one reusable layout. |
+| `windows11_repair.cmd` | Windows 11 25H2 and newer (build 26200+) | Main edition. On an older build it starts `windows_repair_compat.cmd` from the same folder for you. |
+| `windows_repair_compat.cmd` | Windows 10 and Windows 11 24H2 and older | Same steps as the main edition. |
+| `modular/windows11_repair.cmd` | Any Windows 10 or 11 build | Same code split into small files under `modular/lib` and `modular/steps`. Keep the folder together. |
 
-A hardened `cmd.exe` bootstrap handles WOW64 `Sysnative` redirection (`PROCESSOR_ARCHITEW6432`), locks CWD and `PATH` to native `%SystemRoot%\System32`, auto-detects PowerShell 7 (`pwsh.exe` via `ProgramW6432`) with automatic Windows PowerShell 5.0/5.1 fallback (`/ForcePS5` supported), and executes its embedded payload directly in memory via `[IO.File]::ReadAllText` + `#===PS1_START===` + `[ScriptBlock]::Create(...)`—with zero temporary `.ps1` files, zero `WMIC` / `Get-WmiObject` / PowerShell 2.0 / `VBScript` / `MSHTA` dependencies, an in-process sleep watchdog, session-only Console QuickEdit anti-pause, Windows Terminal auto-launch (`/NoWT` opt-out), CLI automation switches, and per-PC logging.
+If you are not sure, keep `windows11_repair.cmd` and `windows_repair_compat.cmd` in the
+same folder and run `windows11_repair.cmd`.
 
----
+Put the scripts in a folder that only administrators can change, such as
+`C:\ProgramData\Scripts` or a USB stick. When they run from a user-writable folder
+(Downloads, Desktop, `%TEMP%`) the script asks before it continues and writes its logs to
+`%SystemRoot%\Logs` instead.
 
-## Supported Windows 10 | Windows 11 Versions & Builds (All Builds Supported)
+## What a run does
 
-Every client release of Windows 10 and Windows 11 (Home, Home N, Home Single Language, Pro, Pro N, Pro for Workstations, Pro Education, Enterprise, Enterprise N, Education, Education N, LTSB/LTSC, and IoT Enterprise LTSC — `x64`, `x86` on Win 10, and `ARM64`) is supported:
+The run has seven steps. Each step prints a line such as
+`[14:02:11] Step 5 of 7: DISM ScanHealth`, and the summary at the end lists every step with
+its result and duration.
 
-| OS Family | Versions Supported | Build Numbers | Recommended Standalone Script | Built-In Runtime | Automatic Compatibility Fallbacks Active |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Windows 10** | **1507** (RTM), **LTSB 2015** | `10240` | `windows_repair_compat.cmd` | PS 5.0 · .NET 4.6.0 | `ReleaseId` & `CurrentBuildNumber` fallback, Registry `Start` + `Win32_Service` CIM StartType fallback, `msftncsi.com/ncsi.txt` fallback, `conhost.exe` fallback, `dism.exe` & BitLocker CIM/`manage-bde` fallbacks |
-| **Windows 10** | **1511** | `10586` | `windows_repair_compat.cmd` | PS 5.0 · .NET 4.6.1 | `ReleaseId` fallback, `msftncsi.com/ncsi.txt` fallback, `conhost.exe` fallback, `x64`/`x86` dual-arch USB scan, `dism.exe` & BitLocker CIM/`manage-bde` fallbacks |
-| **Windows 10** | **1607**, **LTSB 2016** | `14393` | `windows_repair_compat.cmd` | PS 5.1 · .NET 4.6.2 | `ReleaseId` fallback, dual NCSI (`msftconnecttest.com -> msftncsi.com`), `conhost.exe` fallback, `dism.exe` & BitLocker CIM/`manage-bde` fallbacks |
-| **Windows 10** | **1703**, **1709**, **1803** | `15063`, `16299`, `17134` | `windows_repair_compat.cmd` | PS 5.1 · .NET 4.7+ | `ReleaseId` fallback, dual NCSI, `conhost.exe` fallback, `x64`/`x86` dual-arch USB scan, `dism.exe` & BitLocker CIM/`manage-bde` fallbacks |
-| **Windows 10** | **1809**, **LTSC 2019** | `17763` | `windows_repair_compat.cmd` | PS 5.1 · .NET 4.7.2 | `ReleaseId` fallback, LTSC `EditionID` (`EnterpriseS`/`EnterpriseSN`) auto-match, dual NCSI, `dism.exe` & BitLocker CIM fallbacks |
-| **Windows 10** | **1903**, **1909** | `18362`, `18363` | `windows_repair_compat.cmd` | PS 5.1 · .NET 4.8 | `ReleaseId` fallback, shared `18362–18363` enablement-package media match, dual NCSI, `dism.exe` & BitLocker CIM fallbacks |
-| **Windows 10** | **2004**, **20H2**, **21H1**, **21H2**, **22H2**, **LTSC 2021** | `19041`, `19042`, `19043`, `19044`, `19045` | `windows_repair_compat.cmd` | PS 5.1 · .NET 4.8 | `DisplayVersion -> ReleaseId` (`2004`), shared `19041–19045` enablement-package media match, `EnterpriseS`/`IoTEnterpriseS` auto-match, `conhost.exe` or `wt.exe`, `dism.exe` & BitLocker CIM fallbacks |
-| **Windows 11** | **21H2** | `22000` | `windows_repair_compat.cmd` | PS 5.1 · .NET 4.8 | `DisplayVersion`, `wt.exe` auto-launch (`OSC 9;4`) -> `conhost.exe` fallback, OS-aware `0x800f0915` in-place repair guidance, `dism.exe` & BitLocker CIM fallbacks |
-| **Windows 11** | **22H2**, **23H2** | `22621`, `22631` | `windows_repair_compat.cmd` | PS 5.1 · .NET 4.8.1 | Shared `22621–22631` enablement-package media match, Win 11 22H2+ *"Fix problems using Windows Update"* recovery guidance on `0x800f0915`, `dism.exe` & BitLocker CIM fallbacks |
-| **Windows 11** | **24H2**, **LTSC 2024** | `26100` | `windows_repair_compat.cmd` | PS 5.1 / PS 7 · .NET 4.8.1 | Unified checkpoint CU ISO guard (`>= 26100`), zero removed APIs (no WMIC/PS 2.0/VBScript/MSHTA), `wt.exe` auto-launch (`OSC 9;4`), `dism.exe` & BitLocker CIM fallbacks |
-| **Windows 11** | **25H2**, **26H2**, & **Future `26300+` Builds** | `26200`, `26300+` | **`windows11_repair.cmd`** | PS 5.1 / PS 7 · .NET 4.8.1 | Streamlined modern pipeline, zero removed APIs, checkpoint CU ISO guard, `wt.exe` auto-launch (`OSC 9;4`), `Test-DismModuleReady` -> `dism.exe` & BitLocker CIM fallbacks, automatic pre-25H2 compat handoff |
+| Step | What happens | Changes the system? |
+| :--- | :--- | :--- |
+| 1. Pre-flight checks | Administrator rights, launch folder, Windows edition and build, free memory, Windows PE or Safe Mode, DISM/SFC/TiWorker already running, NTFS dirty bit, pending restart | No |
+| 2. Repair source | Looks for Windows media on drives D: to Z:, picks the image index that matches the installed edition, checks the build | Only a temporary export of a split image (`install.swm`) to `%SystemRoot%\Temp`, deleted at the end |
+| 3. Services and space | Servicing services, WSUS policy, internet access to Microsoft, battery, free space on the system drive | Starts the Windows Update service if it is stopped |
+| 4. DISM CheckHealth | Quick check of the component store | No |
+| 5. DISM ScanHealth | Full scan of the component store (often 5 to 20 minutes) | No |
+| 6. DISM RestoreHealth | Repairs the component store | Yes, after you type `REPAIR` |
+| 7. SFC | `sfc /scannow` repairs protected system files | Yes, same `REPAIR` confirmation |
 
-### Compatibility Layers & Fallback Chain
+When ScanHealth finds no corruption, the run asks whether you still want steps 6 and 7.
+Leave the prompt empty and the run ends without changing anything.
 
-| Subsystem | Primary Modern API | Automatic Fallback Layer(s) | Why It Exists |
-| :--- | :--- | :--- | :--- |
-| **Standalone Build Routing** | `windows11_repair.cmd` (`Build >= 26200`) | Automatic handoff (`Invoke-Pre25H2CompatHandoff`) to `windows_repair_compat.cmd` (preserving CLI switches) | Keeps the 25H2+ standalone script clean while guaranteeing seamless execution if launched on 24H2 or Windows 10. |
-| **32-bit WOW64 & PowerShell Host** | Native 64-bit `pwsh.exe` (`ProgramW6432`) -> `powershell.exe` | `%SystemRoot%\Sysnative` redirection under `PROCESSOR_ARCHITEW6432`; Windows PowerShell 5.0/5.1 fallback (`/ForcePS5`) | Prevents 32-bit RMM/launcher WOW64 redirection from breaking `dism.exe`, `sfc.exe`, or missing 64-bit `pwsh.exe`. |
-| **DISM Image Repair & Inspection (`lib\dism_compat.cmd`)** | `Test-DismModuleReady` + `Repair-WindowsImage` / `Get-WindowsImage` | Native `%SystemRoot%\System32\dism.exe` (`/CheckHealth`, `/ScanHealth`, `/RestoreHealth`, `/StartComponentCleanup`, `/English /Get-WimInfo`) | Safely tests `Import-Module Dism` first (critical under PowerShell 7 or broken `PSModulePath`) without masking genuine DISM HRESULT errors. |
-| **OS Version & Build Detection (`02_os_info.cmd`, `compat`)** | `Win32_OperatingSystem.Caption`, `DisplayVersion`, `CurrentBuild`, `UBR` | `ProductName`, `ReleaseId` -> `N/A`, `CurrentBuildNumber`, `UBR -> N/A`, `OsFamily` (`10240–21999` = Win 10, `>= 22000` = Win 11) | `DisplayVersion` was introduced in Win 10 20H2 (`19042`); earlier Win 10 & LTSC builds use `ReleaseId`. |
-| **Service StartType Check (`06_check_services.cmd`, `compat`)** | `ServiceController.StartType` (`.NET 4.6.1+`) | `HKLM:\SYSTEM\CurrentControlSet\Services\<name>\Start` -> `Win32_Service` CIM (`StartMode`) | Stock Windows 10 1507 / LTSB 2015 ships `.NET 4.6.0`, where `ServiceController.StartType` does not exist. |
-| **BitLocker / Device Encryption PIN Check (`lib\reboot_bitlocker.cmd`)** | `Get-BitLockerVolume` (`BitLocker` module) | `Win32_EncryptableVolume` CIM (`root\CIMV2\Security\MicrosoftVolumeEncryption`, types `2,4,5,6`) -> `manage-bde.exe -status` | Windows 10/11 Home editions and PowerShell 7 sessions may lack `Get-BitLockerVolume` even when Device Encryption is active. |
-| **NCSI Connectivity Probe (`07_check_wsus_ncsi.cmd`, `compat`)** | `http://www.msftconnecttest.com/connecttest.txt` (`-UseBasicParsing`) | `http://www.msftncsi.com/ncsi.txt` (`-UseBasicParsing -TimeoutSec 5`) in `windows_repair_compat.cmd` & `modular/` | Supports Windows 10 1507/1511 and corporate firewalls that allow only the legacy NCSI endpoint without loading the IE DOM engine. |
-| **Terminal Host & Progress (`lib\terminal_host.cmd`)** | Windows Terminal auto-launch (`wt.exe -w new ... cmd.exe /c call`, `OSC 9;4`) | Classic `conhost.exe` (`Write-Progress -Id 1` + live `[XX%]` window title, zero ANSI escape sequences; opt-out via `/NoWT` or `/NonInteractive`) | Automatically upgrades to Windows Terminal when installed while staying 100% clean on Windows 10 `conhost.exe` or headless runners. |
-| **USB/ISO Media Discovery (`05_discover_media.cmd`, `compat`)** | `sources\install.wim`/`.esd` + `x64\sources\` (64-bit) | `x86\sources\` on 32-bit Win 10, FAT32 split `install.swm` export, shared enablement branches (`18362–18363`, `19041–19045`, `22621–22631`), cross-generation guard | Uses `[IO.Path]::GetDirectoryName(...)` (immune to PS 5.1 `Split-Path -LiteralPath -Parent` ambiguity and `[ ]` brackets in paths). |
-| **Non-Elevated Error Notice (`lib\notice_dialog.cmd`)** | `runas.exe /trustlevel:0x20000` (SAFER) | Non-elevated `explorer.exe` log viewer -> 15-second inline console notice (immediate exit under `/NonInteractive`) | Future-proofed against SAFER deprecation, locked-down endpoints, and unattended RMM executions. |
+## Typed confirmation for risky steps
 
----
+Steps that change the system, or that continue when a check advises against it, need a
+typed word followed by ENTER. A single key press, ENTER on its own, or a timeout never
+confirms. You have three tries and 5 minutes.
 
-## Command-Line Switches (Supported Across Both Standalone Scripts & `modular/`)
-
-All five switches accept either `/` or `-` prefixes (case-insensitive) and are preserved across UAC elevation, `wt.exe` auto-launch, and pre-25H2 compatibility handoff:
-
-| Switch | Behavior |
+| Word | Used for |
 | :--- | :--- |
-| **`/ForcePS5`** | Forces built-in Windows PowerShell 5.0/5.1 (`powershell.exe`) even when PowerShell 7 (`pwsh.exe`) is installed. |
-| **`/NonInteractive`** | Unattended / RMM mode: skips Windows Terminal auto-launch, answers all prompts with their safe defaults immediately, skips 30-second waits, and returns immediately on errors/reboot notices. |
-| **`/NoWT`** | Stays in classic Console Host (`conhost.exe`) instead of auto-launching Windows Terminal (`wt.exe`). |
-| **`/NoLog`** | Disables writing the per-PC transcript log file to disk. |
-| **`/AllowScroll`** | Disables Alternate Screen Buffer locking (`Enter-NoScrollBuffer`) so console scrollback remains untouched. |
+| `REPAIR` | DISM RestoreHealth and `sfc /scannow` |
+| `REPAIR` (cleanup) | DISM `StartComponentCleanup` when the system drive has less than 5 GB free (removes superseded updates, which then can no longer be uninstalled) |
+| `RESTART` | Every restart. The script schedules `shutdown /r /t 120` and tells you how to cancel it with `shutdown /a`. It warns first when BitLocker needs a PIN or startup key at boot. |
+| `CONTINUE` | Going on despite a warning: TiWorker busy, NTFS dirty bit set, running on battery, or media that does not match the installed build or edition |
 
----
+`REPAIR` and `RESTART` are the same words the other toolkit scripts use. `CONTINUE` is
+separate on purpose: `TOOLKIT_CONFIRM=REPAIR` in an unattended run allows the repair, but
+never allows it on battery or on a volume that needs `chkdsk`.
 
-## Quick Start
+Plain yes/no questions (use local media, continue without internet, and similar) time out
+to the safe answer, usually **No**, and `Esc` cancels.
 
-### Standalone Deployment — Windows 11 25H2 & Newer (USB or Local Folder)
-Keep `windows11_repair.cmd` (and optionally sibling `windows_repair_compat.cmd` for automatic pre-25H2 handoff) in an admin-only folder or USB drive:
-```cmd
-windows11_repair.cmd
-windows11_repair.cmd /NoWT /ForcePS5
-windows11_repair.cmd /NonInteractive
-```
+## Progress and the running indicator
 
-### Standalone Deployment — Windows 11 24H2 & Older / All Windows 10 Builds
-Run `windows_repair_compat.cmd` directly on any Windows 10 (1507–22H2 + LTSC) or Windows 11 21H2–24H2 machine:
-```cmd
-windows_repair_compat.cmd
-```
+There is no `Write-Progress` bar. It does not move while `dism.exe` or `sfc.exe` is
+busy, it hides output on some consoles and it is lost from logs. Instead the toolkit uses
+the shared `Toolkit-Activity` component:
 
-### Modular Deployment (`modular/` — Universal Windows 10 & Windows 11)
-Keep `modular\windows11_repair.cmd` alongside `modular\lib\` and `modular\steps\` and run:
-```cmd
-modular\windows11_repair.cmd
-```
+- **Step lines** with the time, written to the console and the session log.
+- **A live status line** under the output with a spinner, the step, the percentage that
+  DISM or SFC reports and the elapsed time of the step. It keeps moving when DISM sits on
+  the same percentage for minutes.
+- **A window title heartbeat** that updates every second, for example
+  `[/ RUNNING 12:40 6/7 62%] Windows 11 System Repair Toolkit (25H2+)`, so the run is
+  visibly alive even when the window is in the background.
+- **Taskbar progress** in Windows Terminal, and a pause marker while a prompt waits for you.
+- **A run summary** at the end with each step, its result and how long it took.
 
-### Reuse Any `lib\*.cmd` Module in Your Own Script
-```powershell
-$raw = [IO.File]::ReadAllText('C:\path\to\modular\lib\quickedit_guard.cmd')
-$m   = '#===PS1_' + 'START==='
-. ([ScriptBlock]::Create($raw.Substring($raw.IndexOf($m) + $m.Length)))
-try { Disable-QuickEdit; <# your script #> } finally { Restore-QuickEdit }
-```
+The console is protected for the length of the run only: QuickEdit is switched off so a
+stray click cannot pause the script, idle sleep is blocked, and both are restored at the
+end. During the run the window does not scroll into empty space; when it ends, the full
+output is printed again in the normal window so you can scroll back and copy it.
 
----
+## Free memory warning
 
-## Key Capabilities
+Before the repair starts the script checks free physical memory. Below **1 GB** free it
+prints a warning, and below **2 GB** it notes that DISM and SFC will be slower. It never
+stops the run because of memory. Close other programs before a repair if you see the
+warning.
 
-- **In-Process Sleep & Anti-Pause Guards:** Holds Win32 `SetThreadExecutionState(0x80000001)` (verifying non-zero return value) and clears Console QuickEdit via `SetConsoleMode` (`~0x0040 | 0x0080`) strictly for the active session (zero registry or power-plan edits), detecting WDAC/AppLocker `ConstrainedLanguage` mode and restoring both inside `try/finally`, error, cancel, and reboot.
-- **Windows Terminal Auto-Launch & `conhost.exe` Fallback:** Checks `$env:WT_SESSION`; if launched in classic `conhost.exe` while `wt.exe` is installed (and neither `/NoWT` nor `/NonInteractive` is set), automatically relaunches cleanly in Windows Terminal via `cmd.exe /c call "<path>"` preserving all switches. On Windows 10 without Windows Terminal, stays silently in `conhost.exe` with zero ANSI escapes.
-- **Stale-Input Protection & Live `[PAUSED]` Progress:** Flushes buffered stray keystrokes (`Clear-ConsoleKeyBuffer`) before every timed prompt and skippable wait; displays `Write-Progress -Id 1`, live `[XX%]` / `[PAUSED (XXs)]` window title countdowns, and `OSC 9;4` taskbar/tab progress in Windows Terminal.
-- **Integrated Anti-Pause Runner:** Drag and drop any `.cmd`, `.bat`, or `.ps1` script onto either standalone script or `modular\windows11_repair.cmd` (or pass a script path on CLI) to run it with session-only QuickEdit disabled (using `[IO.Path]::GetDirectoryName` and `cmd.exe /c call` for paths containing spaces, parentheses, or brackets).
-- **Offline USB / ISO / Split-`.swm` Support:** Scans ready drives `D:`–`Z:` via `[IO.DriveInfo]::GetDrives()`, auto-matches installed `EditionID` via `Get-WindowsImageCompat` across 15+ Win 10/11/LTSC SKUs, prompts with timed/bounds-checked `Read-TimedIndex` (90s default auto-match), validates servicing branches, and exports FAT32 `install.swm` to `%SystemRoot%\Temp\dism_usb_source.wim` (8 GB space guard, cleaned up on exit).
-- **OS-Aware Non-Elevated Error Notice Cascade:** Auto-decodes 15+ DISM/CBS HRESULTs (including WSUS `0x800f0954` and build-gated `0x800f0915`), tails the last 20 lines of `dism.log`, sanitizes `cmd.exe` metacharacters, writes a symlink-safe notice log, and opens a non-elevated notice while closing the elevated terminal.
+## Switches
 
----
-
-## Optimized 4-Tier Execution Architecture
-
-| Tier / Stage | Checks Executed | Profile | Why It Runs in This Order |
-| :--- | :--- | :--- | :--- |
-| **Bootstrap & Host Guards** | WOW64 `Sysnative` check, PS 7 (`pwsh.exe`) -> PS 5.0/5.1 selection, CLI switch parse, QuickEdit anti-pause (`SetConsoleMode`), `WT_SESSION` auto-launch (`/NoWT` opt-out), live OS-aware progress UI, CLM/WDAC guard check | `< 50 ms` | Locks native 64-bit System32, prevents stray-click freezes, forwards all switches cleanly, and opens Windows Terminal automatically when available. |
-| **Tier 1: Hard Blockers** | Admin/UAC (1), Launch Dir (1b), Sleep Guard (`SetThreadExecutionState`), OS Info (`Win32_OperatingSystem.Caption`, `DisplayVersion` / `ReleaseId`, `UBR`), pre-25H2 compat auto-handoff (in `windows11_repair.cmd`), WinPE/Safe Mode (2), Active Locks (3), NTFS `DirtyBitSet` + null check (4), Pending Reboot (`RebootPending`/`RebootInProgress`/`PackagesPending`/`RebootRequired`/`pending.xml`) (5) | `< 50 ms` Native | Blocks impossible states immediately before touching services, network probes, or WinSxS cleanup. |
-| **Tier 2: Repair Source** | Ready-drive USB/ISO/split-`.swm` scan (6), `Get-WindowsImageCompat` (`Test-DismModuleReady` -> `Get-WindowsImage` -> `dism /Get-WimInfo`), expanded Win 10/11 `EditionID` auto-match + `Read-TimedIndex`, shared enablement-package branch matching (`compat`/`modular`), checkpoint CU mismatch guard (`>= 26100`), 8 GB `.swm` export | Instant + prompt | Sets `$useLocalMedia = $true` (`/LimitAccess`) so offline runs bypass Tier 3 online checks completely. |
-| **Tier 3: Services & Web** | `TrustedInstaller`, `CryptSvc` (`Get-ServiceStartTypeCompat` in `compat`/`modular`) (7); Online-only: `wuauserv`/`BITS`, WSUS `UseWUServer=1` + `RepairContentServerSource=2` override (8), NCSI HTTP `-UseBasicParsing` (`msftconnecttest.com`, plus `msftncsi.com` fallback in `compat`/`modular`) (9) | `100 ms–5 s` | Local WSUS/Servicing policy check runs before the 5-second NCSI probe; all online checks skip in Local ISO mode. |
-| **Tier 4: Power & Disk** | Multi-battery AC Power via `Win32_Battery` (`2,6,7,8,9` AC/charging vs `1,4,5` discharging) (10), Free Space `< 5 GB` + optional `AnalyzeComponentStore` & `Invoke-DismImageOp StartComponentCleanup` (11) | `~1–2 s` | Confirms AC power and sufficient disk space before long WinSxS servicing begins. |
-| **Repair Pipeline** | `Invoke-DismImageOp` (`Test-DismModuleReady` -> `Repair-WindowsImage` -> `dism.exe` fallback): `CheckHealth` -> 30s wait -> `ScanHealth` -> Conditional Gate -> `RestoreHealth` -> 30s wait -> `sfc /scannow` + CBS `[SR]` tail | Minutes (Enter skips waits) | Runs `RestoreHealth` and `sfc /scannow` only if corruption is found (90s Y/N default **No** to run anyway when Healthy). |
-
----
-
-## Execution Flow
-
-```mermaid
-flowchart TD
-    A[Launch windows11_repair.cmd or windows_repair_compat.cmd] --> B[WOW64 Sysnative + PS 7/5.1 Select + Parse CLI Switches + Disable QuickEdit]
-    B --> C{Dropped Script Arg?}
-    C -- Yes --> C1[Invoke-WrapTarget with Anti-Pause & Restore on Exit]
-    C -- No --> D{In WT_SESSION or /NoWT or /NonInteractive?}
-    D -- No & wt.exe Found --> D2[Auto-Launch in wt.exe via cmd /c call Preserving Switches]
-    D -- Yes / No WT --> E[Tier 1: Admin/UAC, Dir 1b, Sleep Guard, OS Info]
-    E --> E0{windows11_repair.cmd on Build < 26200?}
-    E0 -- Yes & compat sibling found --> E1[Auto-Handoff to windows_repair_compat.cmd Preserving Switches]
-    E0 -- No / Compat Script --> E2[WinPE/Safe Mode, Active Locks, NTFS DirtyBit, Pending Reboot]
-    E2 -- Blocker --> ERR[Show-RepairNotice: Non-Elevated Cascade & Close Admin Console]
-    E2 -- Pass --> F[Tier 2: Scan Ready Drives for install.wim / .esd / .swm]
-    F --> G{Use Local Media?}
-    G -- Yes --> G1[Edition Match + Branch / Checkpoint CU Guard; Export .swm if Split]
-    G1 --> H[Tier 3: Local Services Only; Skip WSUS & NCSI]
-    G -- No --> H2[Tier 3: Online Services + WSUS + NCSI Probe]
-    H --> I[Tier 4: AC Power & Free Disk Space >= 5 GB]
-    H2 --> I
-    I --> J[Step 1/4: Invoke-DismImageOp CheckHealth]
-    J --> K[30s Skippable Wait -> Step 2/4: ScanHealth]
-    K --> L{ImageHealthState == Healthy?}
-    L -- Yes --> L1[Prompt Run RestoreHealth & SFC Anyway: 90s Default No]
-    L1 -- No --> DONE[Exit 0 & Restore Sleep Guard / QuickEdit / Progress]
-    L1 -- Yes --> M
-    L -- Corrupt --> M[30s Wait -> Step 3/4: RestoreHealth Local or WU]
-    M -- Code 3010 --> REB[Invoke-ScheduledReboot: BitLocker/CIM PIN Check + shutdown /r /t 120]
-    M -- Error --> ERR
-    M -- OK --> N[30s Wait -> Step 4/4: sfc /scannow + CBS SR Extraction]
-    N --> O[Final Restart Prompt: 60s Default No]
-    O -- Yes --> REB
-    O -- No --> DONE
-```
-
----
-
-## Prompt Timeouts & Safe Defaults
-
-| Interactive Prompt | Timeout | Default | Behavior on Default, Escape, `/NonInteractive`, or Error |
-| :--- | :---: | :---: | :--- |
-| Host Check: Windows Terminal | Auto | **Auto-Launch** | Auto-launches in `wt.exe` (`cmd.exe /c call`, preserving flags); stays in `conhost.exe` when `/NoWT`, `/NonInteractive`, or `wt.exe` is absent |
-| Check 1: UAC Elevation | 90s | **No** | Stops via `Show-RepairNotice`; `Y` relaunches via `Start-Process -Verb RunAs` with `cmd.exe /c call` and forwarded flags |
-| Check 1b: User-Writable Dir | 90s | **No** | Stops via `Show-RepairNotice`; `Y` proceeds with logs forced to `%SystemRoot%\Logs` |
-| Check 3: Active `TiWorker.exe` | 90s | **No** | Stops via `Show-RepairNotice` to avoid Windows Update / CBS lock contention |
-| Check 4: NTFS Dirty Bit | 120s | **No** | Stops via `Show-RepairNotice` recommending `chkdsk %SystemDrive% /f` |
-| Check 4: Dirty Bit Unverified (null CIM) | 90s | **No** | Stops via `Show-RepairNotice` when `Win32_Volume.DirtyBitSet` returns null so `fsutil` output can be reviewed |
-| Check 5: Pending Reboot | 30s | **Yes** | Schedules 2-minute reboot; Escape cancels cleanly via `Show-RepairNotice` |
-| Check 6: Local USB/ISO Media | 90s | **No** | Uses Online Windows Update; `Y` configures offline `/Source` + `/LimitAccess` |
-| Check 6: Media Image Index | 90s | **Auto-Match** | `Read-TimedIndex` validates against `Get-WindowsImageCompat` indices; Enter/timeout selects matched index, Esc cancels |
-| Checks 8, 9, 10, 11 | 90s | **No** | Aborts safely via `Show-RepairNotice` (Check 8 auto-passes if `RepairContentServerSource=2`; Check 11 `Y` runs DISM Analyze + Cleanup) |
-| Post-`ScanHealth` (Healthy) | 90s | **No** | Skips `RestoreHealth` & `sfc /scannow` (exit 0); `Y` runs both anyway |
-| Inter-Step Waits (3x) | 30s | **Proceed** | `Wait-SkippableSeconds 30` (flushes stale keys first; skipped under `/NonInteractive`); press Enter or any key to proceed immediately |
-| Final Restart Prompt | 60s | **No** | Exits 0 if clean, or opens `Show-RepairNotice` if `sfc /scannow` returned non-zero |
-
----
-
-## Windows 10 (1507–22H2 + LTSC) & Windows 11 (21H2–26H2) Compatibility Matrix
-
-| Platform / Feature | Official Microsoft Status | Suite Implementation | Status |
-| :--- | :--- | :--- | :---: |
-| **Windows 11 25H2 / 26H2 (`>= 26200`)** | Current servicing branch; zero WMIC/PS 2.0/VBScript/MSHTA; optional Admin Protection | Primary `windows11_repair.cmd` with streamlined modern checks + automatic pre-25H2 handoff to `windows_repair_compat.cmd` | **PRIMARY** |
-| **Windows 10 1507–2004 & LTSC 2015–2019** | `DisplayVersion` added in 20H2; earlier builds use `ReleaseId`; 1507 ships PS 5.0 & .NET 4.6.0 (no `ServiceController.StartType`) | `windows_repair_compat.cmd` & `modular/`: `DisplayVersion -> ReleaseId` fallback, `UBR -> N/A`, `Get-ServiceStartTypeCompat` (Registry `Start` + `Win32_Service` CIM), dual NCSI (`msftconnecttest.com -> msftncsi.com`) | **COMPATIBLE** |
-| **Windows 10 20H2–22H2 & Win 11 22H2–23H2** | Shared enablement-package servicing branches (`19041–19045` & `22621–22631`) | `windows_repair_compat.cmd` & `modular/`: Check 6 recognizes shared enablement branches without false mismatch blocks while warning across OS generations | **COMPATIBLE** |
-| **32-bit WOW64 Launchers & PowerShell 7** | 32-bit `cmd.exe` redirects `System32` -> `SysWOW64` and `ProgramFiles` -> `(x86)`; PS 7 may require Windows Compatibility for `Dism`/`BitLocker` | `PROCESSOR_ARCHITEW6432` -> `%SystemRoot%\Sysnative`; `ProgramW6432` for `pwsh.exe`; `Test-DismModuleReady` -> `dism.exe` & BitLocker CIM/`manage-bde` fallbacks | **HARDENED** |
-| **Windows 10/11 Home & Minimal SKUs** | `Get-BitLockerVolume` module absent on Home editions (which support Device Encryption) | `Test-BitLockerPreBootPin` falls back cleanly from `Get-BitLockerVolume` -> `Win32_EncryptableVolume` CIM -> `manage-bde.exe -status` | **COMPATIBLE** |
-| **`WMIC` (`wmic.exe`)** | Removed from Win 11 24H2+ (Aug 2026); no longer an FoD | Zero `wmic` calls; uses `Get-CimInstance` (`Win32_OperatingSystem`, `Win32_Battery`, `Win32_Volume`, `Win32_Service`, `Win32_EncryptableVolume`), `Get-PSDrive`, Registry | **PASS** |
-| **PowerShell 2.0, 5.0/5.1 & 7** | PS 2.0 removed (Aug 2025); PS 5.0/5.1 built-in; PS 7 optional | Auto-detects `pwsh.exe` or falls back to PS 5.0/5.1 (`/ForcePS5`), enforces `PSVersion >= 5`, `Set-StrictMode -Version 2.0`, `-UseBasicParsing`, `[IO.Path]::GetDirectoryName`, detects `ConstrainedLanguage` | **PASS** |
-| **`VBScript` & `MSHTA.exe`** | VBScript deprecated/FoD; 26H2 blocks inline `mshta.exe` scripts | Zero `vbscript`, `cscript`, `wscript`, or `mshta.exe` usage | **PASS** |
-| **Checkpoint CUs & ISOs (24H2–26H2)** | Win 11 24H2/25H2/26H2 share checkpoint CUs; older ISOs can hit `0x800f081f` | Check 6 compares parsed `[version]` build against `CurrentBuild` (`>= 26100`), logs checkpoint CU note, defaults to No | **HARDENED** |
-| **WSUS & Repair Sources** | `UseWUServer=1` causes `0x800f081f`/`0x800f0954` unless `RepairContentServerSource=2` is set | Check 8 verifies `RepairContentServerSource=2` override; `Invoke-DismFailure` decodes `0x800f0954` | **HARDENED** |
-| **SAFER `runas /trustlevel`** | Software Restriction Policies (SAFER) listed on Deprecated Features | 3-tier cascade + `cmd.exe` metacharacter sanitization: `runas /trustlevel:0x20000` -> non-elevated `explorer.exe` -> 15s inline fallback | **HARDENED** |
-| **CMD Batch & WSL/Git Bash** | WSL requires `.exe` suffix & NTFS path (`wt.exe` alias fails in WSL) | Timeless `cmd.exe` bootstrap locks CWD/`PATH` to native `System32`; launch via `cmd.exe /c` (WSL) or `cmd.exe //c` (Git Bash) | **PASS** |
-
----
-
-## Modular Suite Layout (`modular/` — 23 `.cmd` Files + `README.txt`)
-
-| Path | Role |
-| :--- | :--- |
-| `modular/windows11_repair.cmd` | Root orchestrator (WOW64 `Sysnative`, PS 7/5.1 select, 5 CLI switches, loads 11 `lib\` + 11 `steps\`) & integrated drag-and-drop anti-pause runner |
-| `modular/lib/logging.cmd` | `Write-Log`, `Write-LogOnly`, `Get-Prop`, `Test-IsReparsePoint`, `Initialize-SessionLog` (honors `/NoLog`) |
-| `modular/lib/sleep_guard.cmd` | In-process Win32 `SetThreadExecutionState` sleep guard (verifies non-zero return & CLM check) |
-| `modular/lib/quickedit_guard.cmd` | Session-only Win32 `SetConsoleMode` QuickEdit anti-pause (with CLM/WDAC reason tracking) |
-| `modular/lib/terminal_host.cmd` | `$env:WT_SESSION` detection, `Get-ForwardSwitchArgs`, `wt.exe` auto-launch (`/NoWT` & `/NonInteractive` opt-out), `OSC 9;4` taskbar progress, `NoScrollBuffer` (`/AllowScroll` guard) |
-| `modular/lib/progress_ui.cmd` | OS-aware `Write-Progress -Id 1` + live `[XX%]` / `[PAUSED]` window title UI |
-| `modular/lib/temp_wim.cmd` | Temporary split-WIM cleanup helper |
-| `modular/lib/timed_prompts.cmd` | `Clear-ConsoleKeyBuffer`, `Read-TimedYesNo`, `Read-TimedIndex` (bounds-checked numeric prompt), & `Wait-SkippableSeconds` (honors `/NonInteractive`) |
-| `modular/lib/notice_dialog.cmd` | `Show-RepairNotice` (3-tier non-elevated notice cascade + `cmd.exe` metacharacter sanitization + `/NonInteractive` fast exit) |
-| `modular/lib/dism_errors.cmd` | `Invoke-DismFailure` (15+ OS-aware DISM/CBS HRESULTs including `0x800f0954` + `dism.log` tail) |
-| `modular/lib/dism_compat.cmd` | `Test-DismModuleReady`, `Invoke-DismImageOp` & `Get-WindowsImageCompat` (`Repair-WindowsImage`/`Get-WindowsImage` -> `System32\dism.exe` fallback) |
-| `modular/lib/reboot_bitlocker.cmd` | `Test-BitLockerPreBootPin` & `Invoke-ScheduledReboot` (`Get-BitLockerVolume` -> `Win32_EncryptableVolume` CIM -> `manage-bde.exe` fallback + `shutdown.exe /r /t 120 /d p:2:2`) |
-| `modular/steps/01_check_admin_dir.cmd` – `11_sfc_finalize.cmd` | 11 granular, single-responsibility check and repair stage modules |
-
-### Parity Verification (`scripts/verify_toolkit.mjs`)
-Run `node scripts/verify_toolkit.mjs` after editing `windows11_repair.cmd`, `windows_repair_compat.cmd`, or `modular/` to verify pure ASCII, CRLF line endings, `#===PS1_START===` markers, zero deprecated APIs, zero PS 5.1 `Split-Path -LiteralPath ... -Parent` bugs, and feature parity across all **25 `.cmd` files + `modular/README.txt`**.
-
----
-
-## Shared launcher, switches and exit codes
-
-The `.cmd` launcher part of `windows11_repair.cmd`, `windows_repair_compat.cmd` and `modular/windows11_repair.cmd` is the shared **LAUNCHER v1** block from
-[Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-/tree/main/launcher),
-the same in every toolkit repo. Run any script with `/?` to list its switches.
+All scripts share the same launcher, so they accept the same switches, with `/` or `-`.
+Run any script with `/?` to see them.
 
 | Switch | Effect |
 | :--- | :--- |
 | `/ForcePS5` | Use Windows PowerShell 5.1 even if PowerShell 7 is installed |
-| `/NonInteractive` | No prompts or pauses; exits with code `1` instead of asking for UAC |
+| `/NonInteractive` | No prompts or pauses. Timed questions take their safe default, typed words are refused unless `TOOLKIT_CONFIRM` is set (see below), and a missing administrator token exits with code 1 instead of asking for UAC. |
 | `/NoWT` | Stay in the current console instead of reopening in Windows Terminal |
-| `/NoLog` | Do not write a log file |
-| `/AllowScroll` | Keep normal scrollback during the run (the no-scroll screen is the default) |
-| `/?` | Show usage and exit |
+| `/NoLog` | Do not write a session log |
+| `/AllowScroll` | Keep normal scrolling during the run |
+| `/?` | Show help and exit |
 
-Switches accept `/` or `-` and are forwarded through UAC and the Windows Terminal handoff.
-Unknown switches print a warning instead of being ignored silently. UAC defaults to
-**Yes** after 60 seconds.
+The administrator (UAC) prompt defaults to **No** after 60 seconds, because the toolkit
+changes the system.
 
-Standard exit codes: `0` OK or warnings only, `1` script error / not admin / UAC
-declined / payload marker missing / PowerShell not found, `2` blocked or critical
-finding, `3` and up tool-specific. The repair toolkit returns the wrapped script's exit code in drag-and-drop mode.
+### Unattended runs
 
-If the run ends while the no-scroll screen is active (for example PowerShell is
-killed), the launcher restores the normal screen and prints the captured output so it
-can still be scrolled and copied.
+A non-interactive run never repairs or restarts on its own. To allow one step, set
+`TOOLKIT_CONFIRM` to its word before starting the script:
 
-Every pull request runs `.github/workflows/verify-toolkit.yml`: `tools/verify-toolkit.mjs`
-(ASCII and CRLF, launcher block identical to `tools/launcher-block.cmd`, versions in
-agreement, known-bad patterns) and `tools/Test-ToolkitLaunchers.ps1` on Windows
-(`/?` smoke test, every payload and `.ps1` parsed with PowerShell 5.1 and 7). To pick
-up a new launcher version, copy `launcher/launcher-block.cmd` from the sub-components
-repo to `tools/` and run `node tools/sync-launcher.mjs`.
+```cmd
+set TOOLKIT_CONFIRM=REPAIR
+windows11_repair.cmd /NonInteractive
+```
 
-## Documentation & Official Microsoft References
+Only that exact word is accepted, so `TOOLKIT_CONFIRM=REPAIR` does not allow a restart.
 
-- **Full Printable Guide:** [`docs/windows11_repair_guide.pdf`](docs/windows11_repair_guide.pdf) (8-page Technical Guide, Visual Flow, Error Code Reference & Sources)
-- **Compliance & Compatibility Report:** [`docs/windows11_25h2_26h2_audit.html`](docs/windows11_25h2_26h2_audit.html)
-- **Modular Suite Guide & Sources:** [`modular/README.txt`](modular/README.txt)
-- **Version History:** [`CHANGELOG.md`](CHANGELOG.md)
-- **License:** MIT ([`LICENSE`](LICENSE))
+### Drag and drop
 
-### Official Microsoft Learn & Support Sources
-- [Windows 10 Release Information (1507–22H2 & Shared Servicing Branches)](https://learn.microsoft.com/en-us/windows/release-health/release-information)
-- [Windows 11 Release Information (21H2–26H2)](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information)
-- [File System Redirector (`Sysnative` & `PROCESSOR_ARCHITEW6432`)](https://learn.microsoft.com/en-us/windows/win32/winprog64/file-system-redirector) & [WOW64 Implementation Details (`ProgramW6432`)](https://learn.microsoft.com/en-us/windows/win32/winprog64/wow64-implementation-details)
-- [Repair a Windows Image (DISM)](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/repair-a-windows-image?view=windows-11)
-- [Configure a Windows Repair Source (`RepairContentServerSource` & WSUS)](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/configure-a-windows-repair-source?view=windows-11)
-- [DISM Image Management Options (`/Export-Image`, `/SWMFile`, `/Get-WimInfo`)](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/dism-image-management-command-line-options-s14?view=windows-11)
-- [`Repair-WindowsImage` (Dism PowerShell Module)](https://learn.microsoft.com/en-us/powershell/module/dism/repair-windowsimage?view=windowsserver2025-ps) & [`Get-WindowsImage`](https://learn.microsoft.com/en-us/powershell/module/dism/get-windowsimage?view=windowsserver2025-ps)
-- [Use the System File Checker Tool (`sfc /scannow`)](https://support.microsoft.com/en-us/windows/experience/backup-recovery/use-the-system-file-checker-tool-to-repair-missing-or-corrupted-system-files) & [Analyze CBS.log `[SR]` Entries](https://learn.microsoft.com/en-us/troubleshoot/windows-client/installing-updates-features-roles/analyze-sfc-program-log-file-entries)
-- [`ServiceController.StartType` Property (.NET Framework 4.6.1+)](https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontroller.starttype)
-- [`Win32_EncryptableVolume` Class (BitLocker / Device Encryption CIM)](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume) & [`Get-BitLockerVolume`](https://learn.microsoft.com/en-us/powershell/module/bitlocker/get-bitlockervolume)
-- [`SetThreadExecutionState` (Win32 — return value `NULL`/`0` on failure)](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate)
-- [`SetConsoleMode` (`ENABLE_QUICK_EDIT_MODE` / `ENABLE_EXTENDED_FLAGS`)](https://learn.microsoft.com/en-us/windows/console/setconsolemode)
-- [`Split-Path` (PowerShell 5.1 `-LiteralPath` vs `-Parent` Parameter Sets)](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/split-path?view=powershell-5.1) & [`Start-Process`](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/start-process?view=powershell-5.1)
-- [`about_Language_Modes` (`Add-Type` restriction under `ConstrainedLanguage` / WDAC)](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_language_modes?view=powershell-5.1)
-- [`Set-StrictMode` (PowerShell)](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/set-strictmode?view=powershell-5.1)
-- [`Win32_OperatingSystem` Class (`Caption`)](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-operatingsystem)
-- [`Win32_Battery` Class (`BatteryStatus` values `1`–`11`)](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-battery)
-- [`Win32_Volume` Class (`DirtyBitSet`)](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/aa394515(v=vs.85))
-- [Network Connectivity Status Indicator (NCSI) Overview](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview) & [NCSI Frequently Asked Questions](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-frequently-asked-questions)
-- [Windows Terminal CLI (`wt.exe`)](https://learn.microsoft.com/en-us/windows/terminal/command-line-arguments) & [Progress Bar Sequences (`OSC 9;4`)](https://learn.microsoft.com/en-us/windows/terminal/tutorials/progress-bar-sequences)
-- [What's New in Windows 11, version 25H2](https://learn.microsoft.com/en-us/windows/whats-new/whats-new-windows-11-version-25h2) & [version 26H2](https://learn.microsoft.com/en-us/windows/whats-new/whats-new-windows-11-version-26h2)
-- [Removed Features (WMIC Aug 2026 / PS 2.0 Aug 2025)](https://learn.microsoft.com/en-us/windows/whats-new/removed-features) & [Deprecated Features](https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features)
-- [WSL Interop — Windows and Linux Integration](https://learn.microsoft.com/en-us/windows/dev-environment/wsl-interop)
+Drop another `.cmd`, `.bat`, `.ps1` or `.exe` on a toolkit script to run it with QuickEdit
+off and sleep blocked. No repair steps run in this mode and the exit code of the dropped
+script is returned.
+
+## Exit codes
+
+| Code | Meaning |
+| :--- | :--- |
+| `0` | Finished. Either no repair was needed, or DISM and SFC completed. |
+| `1` | Script error, not running as administrator, or UAC declined |
+| `2` | Stopped by a check or a declined confirmation (for example the repair was not confirmed, a restart was scheduled first, or the PC is on battery) |
+| `3` | DISM failed. The notice explains the error code and the next steps. |
+| `4` | SFC found damaged files it could not repair |
+
+## Logs
+
+| File | Contents |
+| :--- | :--- |
+| `dism_repair_<PC>_<date>_<time>.log` | Every step, every prompt and answer, and the output of DISM and SFC |
+| `dism_repair_notice.log` | The last stop or warning notice |
+| `%SystemRoot%\Logs\DISM\dism.log` | DISM's own log; the last 20 lines are copied into the session log when DISM fails |
+| `%SystemRoot%\Logs\CBS\CBS.log` | Servicing log; the last 15 `[SR]` lines from SFC are copied into the session log |
+
+The script writes its logs next to itself, or to `%SystemRoot%\Logs` when that folder is
+not safe.
+
+## Supported Windows versions
+
+| Windows | Versions | Builds | Script |
+| :--- | :--- | :--- | :--- |
+| Windows 10 | 1607 to 22H2, LTSB 2016, LTSC 2019 and 2021 | 14393 to 19045 | `windows_repair_compat.cmd` |
+| Windows 11 | 21H2, 22H2, 23H2, 24H2, LTSC 2024 | 22000 to 26100 | `windows_repair_compat.cmd` |
+| Windows 11 | 25H2, 26H2 and newer | 26200 and later | `windows11_repair.cmd` |
+
+Windows 10 1507 and 1511 ship with PowerShell 5.0. Install Windows Management Framework
+5.1 on them first; the scripts stop with a message on older PowerShell.
+
+Older Windows 10 builds have no `DisplayVersion`, so the script reads `ReleaseId`, and
+when .NET does not report a service start type it reads it from the registry. Media of a
+different build is accepted without the mismatch confirmation when both builds share one
+servicing branch through an enablement package (18362/18363, 19041 to 19045, 22621/22631,
+26100/26200).
+
+## For maintainers
+
+- The three editions are kept as separate, hand-maintained files. `scripts/verify_toolkit.mjs`
+  fails the pull request when a repair function, the main block or an embedded shared
+  component differs between `windows11_repair.cmd`, `windows_repair_compat.cmd` and
+  `modular/`.
+- Shared components come unchanged from
+  [Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-):
+  `Toolkit-ScrollbackReplay`, `Toolkit-SessionGuards`, `Toolkit-Activity`,
+  `Toolkit-Confirm`, `Toolkit-MemoryCheck`, `Toolkit-SafeHelpers`, `Toolkit-OsInfo`,
+  `Toolkit-PendingReboot`, `Toolkit-PowerSource` and `Toolkit-BitLockerStatus`. They are embedded between
+  `# >>> COMPONENT` and `# <<< COMPONENT` lines in the single-file editions and stored in
+  `modular/lib/components/`. Update them by copying the new files, never by editing here.
+- The `.cmd` launcher part is the shared `LAUNCHER v1` block (`tools/launcher-block.cmd`).
+  `tools/verify-toolkit.mjs` checks it, together with ASCII, CRLF and version numbers.
+- `tests/Test-RepairToolkit.ps1` runs read-only behaviour tests for all three editions on
+  Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7 in GitHub Actions.
+- The web workbench (`server.ts`, `src/`) and the PDF guide in `docs/` describe the scripts.
+  [GEMINI.md](GEMINI.md) tells an AI assistant how to regenerate them without drifting from
+  the scripts.
+
+## Documentation
+
+- [docs/windows11_repair_guide.pdf](docs/windows11_repair_guide.pdf): printable guide
+- [docs/windows11_25h2_26h2_audit.html](docs/windows11_25h2_26h2_audit.html): compatibility report
+- [modular/README.txt](modular/README.txt): modular edition
+- [CHANGELOG.md](CHANGELOG.md): version history
+
+## Sources
+
+- [Repair a Windows Image](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/repair-a-windows-image) - Microsoft Learn: DISM CheckHealth, ScanHealth and RestoreHealth with `/Source` and `/LimitAccess`.
+- [Configure a Windows Repair Source](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/configure-a-windows-repair-source) - Microsoft Learn: WSUS check and the `RepairContentServerSource` policy advice for 0x800F081F and 0x800F0954.
+- [DISM Image Management Command-Line Options](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/dism-image-management-command-line-options-s14) - Microsoft Learn: `/Get-WimInfo` index listing and the `/Export-Image /SWMFile` split image export.
+- [Clean Up the WinSxS Folder](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/clean-up-the-winsxs-folder) - Microsoft Learn: `AnalyzeComponentStore` and `StartComponentCleanup` behind the cleanup step (typed `REPAIR`).
+- [Use the System File Checker tool to repair missing or corrupted system files](https://support.microsoft.com/en-us/windows/experience/backup-recovery/use-the-system-file-checker-tool-to-repair-missing-or-corrupted-system-files) - Microsoft Support: running DISM before `sfc /scannow` and reading the SFC result messages.
+- [Analyze the log file entries that SFC.exe generates in Windows](https://learn.microsoft.com/en-us/troubleshoot/windows-client/installing-updates-features-roles/analyze-sfc-program-log-file-entries) - Microsoft Learn: copying the `[SR]` lines from CBS.log into the session log.
+- [Windows 10 release information](https://learn.microsoft.com/en-us/windows/release-health/release-information) - Microsoft Learn: Windows 10 versions, builds and the shared enablement package branches.
+- [Windows 11 release information](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information) - Microsoft Learn: Windows 11 versions and builds, including the 26200 boundary for 25H2.
+- [File System Redirector](https://learn.microsoft.com/en-us/windows/win32/winprog64/file-system-redirector) - Microsoft Learn: `Sysnative` use when the launcher starts from 32-bit cmd.exe.
+- [WOW64 Implementation Details](https://learn.microsoft.com/en-us/windows/win32/winprog64/wow64-implementation-details) - Microsoft Learn: `PROCESSOR_ARCHITEW6432` and `ProgramW6432` for finding 64-bit PowerShell 7.
+- [Using command line arguments for Windows Terminal](https://learn.microsoft.com/en-us/windows/terminal/command-line-arguments) - Microsoft Learn: the `wt.exe new-tab` handoff in the shared launcher.
+- [Tutorial: Set the progress bar in the Windows Terminal](https://learn.microsoft.com/en-us/windows/terminal/tutorials/progress-bar-sequences) - Microsoft Learn: taskbar and tab progress (OSC 9;4) shown during the run.
+- [Console Virtual Terminal Sequences](https://learn.microsoft.com/en-us/windows/console/console-virtual-terminal-sequences) - Microsoft Learn: the alternate screen buffer used for the no-scroll screen.
+- [SetConsoleMode function](https://learn.microsoft.com/en-us/windows/console/setconsolemode) - Microsoft Learn: turning QuickEdit off for the session and restoring it.
+- [SetThreadExecutionState function (winbase.h)](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-setthreadexecutionstate) - Microsoft Learn: blocking idle sleep while the repair runs.
+- [GlobalMemoryStatusEx function (sysinfoapi.h)](https://learn.microsoft.com/en-us/windows/win32/api/sysinfoapi/nf-sysinfoapi-globalmemorystatusex) - Microsoft Learn: the free memory check before DISM and SFC.
+- [Win32_OperatingSystem class](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-operatingsystem) - Microsoft Learn: the Windows name shown in the system information block.
+- [Win32_Volume class](https://learn.microsoft.com/en-us/previous-versions/windows/desktop/legacy/aa394515(v=vs.85)) - Microsoft Learn: `DirtyBitSet` for the NTFS dirty bit check.
+- [fsutil dirty](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/fsutil-dirty) - Microsoft Learn: the `fsutil dirty query` output copied into the log.
+- [Win32_Battery class](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-battery) - Microsoft Learn: `BatteryStatus` values for the battery check.
+- [ServiceController.StartType Property](https://learn.microsoft.com/en-us/dotnet/api/system.serviceprocess.servicecontroller.starttype) - Microsoft Learn: service start type, with the registry fallback on older .NET.
+- [NCSI overview](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-overview) - Microsoft Learn: the Network Connectivity Status Indicator test pages used for the internet check.
+- [Win32_EncryptableVolume class](https://learn.microsoft.com/en-us/windows/win32/secprov/win32-encryptablevolume) - Microsoft Learn: BitLocker key protector types when the BitLocker module is missing.
+- [Get-BitLockerVolume](https://learn.microsoft.com/en-us/powershell/module/bitlocker/get-bitlockervolume) - Microsoft Learn: BitLocker PIN and startup key check before a restart.
+- [shutdown](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/shutdown) - Microsoft Learn: `shutdown /r /t 120 /d p:2:2` and cancelling with `shutdown /a`.
+- [Deprecated features for Windows client](https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features) - Microsoft Learn: why the scripts avoid WMIC, VBScript and `Get-WmiObject`.

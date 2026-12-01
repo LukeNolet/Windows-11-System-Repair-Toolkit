@@ -1,182 +1,215 @@
 #!/usr/bin/env node
 /**
- * Deterministic verification script for the Windows 10 | Windows 11 System Repair Toolkit (v2.0.0).
- * Checks:
- *  1. Pure ASCII + CRLF line endings across all 25 .cmd files and modular/README.txt
- *  2. Embedded #===PS1_START=== payload marker presence
- *  3. Zero deprecated/removed Windows APIs (WMIC, Get-WmiObject, VBScript, MSHTA, PS 7-only syntax)
- *     and zero known PS 5.1 / parse regression patterns (Split-Path -LiteralPath ... -Parent, unescaped quotes)
- *  4. Core parity across windows11_repair.cmd (25H2+), windows_repair_compat.cmd (24H2 & older), and modular/
- *  5. Full legacy compatibility parity across windows_repair_compat.cmd and modular/
+ * Repository-specific checks for the System Repair Toolkit (runs next to the shared
+ * tools/verify-toolkit.mjs, which covers ASCII, CRLF, the launcher block and versions).
+ *
+ * The toolkit ships three hand-maintained copies of the same PowerShell code:
+ *   windows11_repair.cmd        (main, Windows 11 25H2 and newer)
+ *   windows_repair_compat.cmd   (Windows 10 and Windows 11 24H2 and older)
+ *   modular/                    (same functions split into lib\*.cmd and steps\*.cmd)
+ * This script fails when the copies drift apart:
+ *   1. Shared components: every block embedded between "# >>> COMPONENT" and
+ *      "# <<< COMPONENT" equals modular/lib/components/<name>.ps1 byte for byte, and
+ *      both single-file editions embed the same set.
+ *   2. Function parity: each repair function has the same text in all three copies.
+ *      Only the handoff helpers (main edition) and the module loader (modular) differ.
+ *   3. The main block (from "# Session state" to the end) is identical, apart from
+ *      the handoff call in the main edition.
+ *   4. The modular loader lists every lib\*.cmd, steps\*.cmd and component file.
+ *   5. Stale or unsafe patterns are gone outside the component blocks (Write-Progress,
+ *      [Environment]::Exit, Read-Host, WMIC, Get-WmiObject, Repair-WindowsImage,
+ *      the old TOOLKIT_NON_INTERACTIVE name, unconfirmed restarts).
+ *   6. Typed confirmation words come from the agreed list, exit codes from 0-4, and
+ *      every launcher uses TOOL_UAC_DEFAULT=N (the toolkit changes the system).
+ * Node 18+, no dependencies. Exit code 0 = all checks passed, 1 = problems found.
  */
-import fs from 'node:fs/promises';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MAIN = 'windows11_repair.cmd';
+const COMPAT = 'windows_repair_compat.cmd';
+const MOD_DIR = 'modular';
+const MOD_MAIN = 'modular/windows11_repair.cmd';
+const COMPONENT_DIR = 'modular/lib/components';
+const MAIN_ONLY = new Set(['Get-ForwardSwitchArgs', 'Invoke-Pre25H2CompatHandoff']);
+const MODULAR_ONLY = new Set(['Get-CmdModuleBlock']);
+const CONFIRM_WORDS = new Set(['REPAIR', 'RESTART', 'CONTINUE']);
+const EXIT_CODES = new Set([0, 1, 2, 3, 4]);
+const STATE_MARKER = '# Session state';
 
-const CMD_FILES = [
-  'windows11_repair.cmd',
-  'windows_repair_compat.cmd',
-  'modular/windows11_repair.cmd',
-  'modular/lib/logging.cmd',
-  'modular/lib/sleep_guard.cmd',
-  'modular/lib/quickedit_guard.cmd',
-  'modular/lib/terminal_host.cmd',
-  'modular/lib/progress_ui.cmd',
-  'modular/lib/temp_wim.cmd',
-  'modular/lib/timed_prompts.cmd',
-  'modular/lib/notice_dialog.cmd',
-  'modular/lib/dism_errors.cmd',
-  'modular/lib/dism_compat.cmd',
-  'modular/lib/reboot_bitlocker.cmd',
-  'modular/steps/01_check_admin_dir.cmd',
-  'modular/steps/02_os_info.cmd',
-  'modular/steps/03_check_runtime_locks.cmd',
-  'modular/steps/04_check_disk_reboot.cmd',
-  'modular/steps/05_discover_media.cmd',
-  'modular/steps/06_check_services.cmd',
-  'modular/steps/07_check_wsus_ncsi.cmd',
-  'modular/steps/08_check_power_disk.cmd',
-  'modular/steps/09_dism_health_scan.cmd',
-  'modular/steps/10_dism_restore.cmd',
-  'modular/steps/11_sfc_finalize.cmd',
-];
+let checks = 0;
+const problems = [];
+const ok = (cond, msg) => { checks++; if (!cond) problems.push(msg); return cond; };
 
-const FORBIDDEN_PATTERNS = [
-  { name: 'wmic.exe', re: /\bwmic\b/i },
-  { name: 'Get-WmiObject', re: /\bGet-WmiObject\b/i },
-  { name: 'VBScript / cscript / wscript', re: /\b(vbscript|cscript|wscript)\b/i },
-  { name: 'mshta.exe', re: /\bmshta(\.exe)?\b/i },
-  { name: 'ForEach-Object -Parallel (PS 7)', re: /ForEach-Object\s+-Parallel/i },
-  { name: 'Start-ThreadJob (PS 6+)', re: /\bStart-ThreadJob\b/i },
-  { name: 'Blocking Read-Host', re: /\bRead-Host\b/i },
-  { name: 'PS 5.1 AmbiguousParameterSet Split-Path -LiteralPath -Parent', re: /Split-Path\s+-LiteralPath\s+\S+\s+-Parent/i },
-  { name: 'Unescaped single quote in Write-Log', re: /Write-Log\s+'[^']*-Operation\s+'(CheckHealth|ScanHealth|RestoreHealth)'/ },
-];
+const read = rel => fs.readFileSync(path.join(ROOT, rel), 'utf8').replace(/\r\n/g, '\n');
+const payloadOf = text => {
+  const i = text.indexOf('\n#===PS1_START===\n');
+  return i < 0 ? '' : text.slice(i + '\n#===PS1_START===\n'.length);
+};
 
-const CORE_PARITY_TOKENS = [
-  'PROCESSOR_ARCHITEW6432',
-  'TOOLKIT_FORCE_PS5',
-  'TOOLKIT_NON_INTERACTIVE',
-  'TOOLKIT_SKIP_WT_PROMPT',
-  'TOOLKIT_NO_LOG',
-  'TOOLKIT_ALLOW_SCROLL',
-  'GetDirectoryName',
-  '/c call ',
-  'function Get-ForwardSwitchArgs',
-  'function Clear-ConsoleKeyBuffer',
-  'function Enable-SleepGuard',
-  'function Disable-QuickEdit',
-  'function Read-TimedYesNo',
-  'function Read-TimedIndex',
-  'function Wait-SkippableSeconds',
-  'function Show-RepairNotice',
-  'function Invoke-DismFailure',
-  'function Test-DismModuleReady',
-  'function Invoke-DismImageOp',
-  'function Get-WindowsImageCompat',
-  'function Test-BitLockerPreBootPin',
-  'function Invoke-ScheduledReboot',
-  'function Invoke-TerminalSwitchPrompt',
-  '0x800f0954',
-  'RepairContentServerSource',
-  'Win32_OperatingSystem',
-  'Win32_EncryptableVolume',
-  'CurrentBuildNumber',
-  'EnterpriseS',
-  'RebootInProgress',
-  'PackagesPending',
-  '$hasAcOrCharging',
-  '$ExecutionContext.SessionState.LanguageMode',
-];
-
-const COMPAT_PARITY_TOKENS = [
-  'function Get-ServiceStartTypeCompat',
-  'ReleaseId',
-  'Is64BitOperatingSystem',
-  'win10v19Shared',
-  'msftncsi.com/ncsi.txt',
-];
-
-let failures = 0;
-
-function fail(msg) {
-  console.error(`[FAIL] ${msg}`);
-  failures++;
+// Split a payload into component blocks and the rest
+function splitComponents(payload, label) {
+  const blocks = new Map();
+  const re = /^# >>> COMPONENT (\S+) (\S+)[^\n]*\n([\s\S]*?)^# <<< COMPONENT \1\n/gm;
+  let rest = payload;
+  let m;
+  while ((m = re.exec(payload)) !== null) {
+    ok(!blocks.has(m[1]), `${label}: component ${m[1]} is embedded twice`);
+    blocks.set(m[1], { version: m[2], text: m[3] });
+    rest = rest.replace(m[0], '');
+  }
+  return { blocks, rest };
 }
 
-async function main() {
-  const main25h2Text = await fs.readFile(path.join(ROOT, 'windows11_repair.cmd'), 'utf8');
-  const compatText = await fs.readFile(path.join(ROOT, 'windows_repair_compat.cmd'), 'utf8');
-  let modularCombined = '';
-
-  for (const rel of [...CMD_FILES, 'modular/README.txt']) {
-    const abs = path.join(ROOT, rel);
-    const buf = await fs.readFile(abs);
-    const text = buf.toString('utf8');
-
-    for (let i = 0; i < buf.length; i++) {
-      if (buf[i] > 0x7f) {
-        fail(`${rel}: non-ASCII byte 0x${buf[i].toString(16)} at offset ${i}`);
-        break;
-      }
-    }
-
-    const lfCount = (text.match(/\n/g) || []).length;
-    const crlfCount = (text.match(/\r\n/g) || []).length;
-    if (lfCount !== crlfCount) {
-      fail(`${rel}: mixed/LF line endings (${crlfCount}/${lfCount} CRLF)`);
-    }
-
-    if (rel.endsWith('.cmd')) {
-      if (!text.includes('#===PS1_START===')) {
-        fail(`${rel}: missing #===PS1_START=== payload marker`);
-      }
-      for (const rule of FORBIDDEN_PATTERNS) {
-        if (rule.re.test(text)) {
-          fail(`${rel}: matched forbidden pattern "${rule.name}"`);
-        }
-      }
-      if (rel.startsWith('modular/')) {
-        modularCombined += '\n' + text;
-      }
-    }
+// Top-level functions: "function Name {" at column 0 up to the next "}" at column 0
+function functionsOf(text, label) {
+  const fns = new Map();
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^function ([A-Za-z0-9-]+) \{$/);
+    if (!m) continue;
+    let j = i + 1;
+    while (j < lines.length && lines[j] !== '}') j++;
+    ok(j < lines.length, `${label}: function ${m[1]} has no closing brace at column 0`);
+    ok(!fns.has(m[1]), `${label}: function ${m[1]} is defined twice`);
+    fns.set(m[1], lines.slice(i, j + 1).join('\n'));
+    i = j;
   }
-
-  for (const token of CORE_PARITY_TOKENS) {
-    if (!main25h2Text.includes(token)) {
-      fail(`Main windows11_repair.cmd (25H2+) missing core parity token: ${token}`);
-    }
-    if (!compatText.includes(token)) {
-      fail(`Compat windows_repair_compat.cmd missing core parity token: ${token}`);
-    }
-    if (!modularCombined.includes(token)) {
-      fail(`Modular suite missing core parity token: ${token}`);
-    }
-  }
-
-  if (!main25h2Text.includes('function Invoke-Pre25H2CompatHandoff')) {
-    fail('Main windows11_repair.cmd missing Invoke-Pre25H2CompatHandoff build guard');
-  }
-
-  for (const token of COMPAT_PARITY_TOKENS) {
-    if (!compatText.includes(token)) {
-      fail(`Compat windows_repair_compat.cmd missing compat parity token: ${token}`);
-    }
-    if (!modularCombined.includes(token)) {
-      fail(`Modular suite missing compat parity token: ${token}`);
-    }
-  }
-
-  if (failures > 0) {
-    console.error(`\nVerification failed with ${failures} issue(s).`);
-    process.exit(1);
-  }
-  console.log(`[PASS] Verified ${CMD_FILES.length} .cmd files + modular/README.txt: pure ASCII, CRLF, zero forbidden APIs, 25H2+ / compat / modular parity OK.`);
+  return fns;
 }
 
-main().catch((err) => {
-  console.error(err);
+// ---------------------------------------------------------------------------
+// 1. Shared components
+// ---------------------------------------------------------------------------
+const componentFiles = fs.readdirSync(path.join(ROOT, COMPONENT_DIR)).filter(f => f.endsWith('.ps1')).sort();
+ok(componentFiles.length > 0, `${COMPONENT_DIR}: no component files found`);
+const componentText = new Map(componentFiles.map(f => [f, read(`${COMPONENT_DIR}/${f}`)]));
+
+const single = {};
+for (const file of [MAIN, COMPAT]) {
+  const payload = payloadOf(read(file));
+  ok(payload.length > 0, `${file}: payload marker #===PS1_START=== not found`);
+  const { blocks, rest } = splitComponents(payload, file);
+  single[file] = { payload, rest, blocks };
+  const names = [...blocks.keys()].map(k => path.basename(k)).sort();
+  ok(JSON.stringify(names) === JSON.stringify(componentFiles),
+    `${file}: embedded components [${names.join(', ')}] differ from ${COMPONENT_DIR} [${componentFiles.join(', ')}]`);
+  for (const [name, block] of blocks) {
+    const local = componentText.get(path.basename(name));
+    if (!ok(local !== undefined, `${file}: component ${name} has no copy in ${COMPONENT_DIR}`)) continue;
+    ok(block.text === local, `${file}: component ${name} differs from ${COMPONENT_DIR}/${path.basename(name)} (copy it unchanged from Powershell-sub-components-)`);
+    const ver = (local.match(/^# Version\s*:\s*(\S+)/m) || [])[1];
+    ok(ver === block.version, `${file}: component ${name} marker says ${block.version}, file header says ${ver}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 2. Function parity
+// ---------------------------------------------------------------------------
+const modFiles = [MOD_MAIN];
+for (const sub of ['lib', 'steps']) {
+  for (const f of fs.readdirSync(path.join(ROOT, MOD_DIR, sub)).filter(f => f.endsWith('.cmd')).sort()) {
+    modFiles.push(`${MOD_DIR}/${sub}/${f}`);
+  }
+}
+const modFns = new Map();
+for (const f of modFiles) {
+  const payload = payloadOf(read(f));
+  ok(payload.length > 0, `${f}: payload marker #===PS1_START=== not found`);
+  for (const [name, text] of functionsOf(payload, f)) {
+    ok(!modFns.has(name), `${MOD_DIR}: function ${name} is defined in more than one module`);
+    modFns.set(name, text);
+  }
+}
+const mainFns = functionsOf(single[MAIN].rest, MAIN);
+const compatFns = functionsOf(single[COMPAT].rest, COMPAT);
+
+for (const [name, text] of compatFns) {
+  ok(mainFns.get(name) === text, `function ${name}: ${MAIN} differs from ${COMPAT}${mainFns.has(name) ? '' : ' (missing)'}`);
+  ok(modFns.get(name) === text, `function ${name}: ${MOD_DIR} differs from ${COMPAT}${modFns.has(name) ? '' : ' (missing)'}`);
+}
+for (const name of mainFns.keys()) {
+  ok(compatFns.has(name) || MAIN_ONLY.has(name), `function ${name} is only in ${MAIN}`);
+}
+for (const name of modFns.keys()) {
+  ok(compatFns.has(name) || MODULAR_ONLY.has(name), `function ${name} is only in ${MOD_DIR}`);
+}
+for (const name of MAIN_ONLY) ok(mainFns.has(name), `${MAIN}: ${name} is missing`);
+
+// ---------------------------------------------------------------------------
+// 3. Main block
+// ---------------------------------------------------------------------------
+const tailOf = (text, label) => {
+  const i = text.indexOf(STATE_MARKER);
+  ok(i >= 0, `${label}: "${STATE_MARKER}" marker not found`);
+  return i < 0 ? '' : text.slice(i);
+};
+const handoffRe = /^# Builds older than 25H2[^\n]*\nInvoke-Pre25H2CompatHandoff\n\n/m;
+const mainTail = tailOf(single[MAIN].rest, MAIN);
+ok(handoffRe.test(mainTail), `${MAIN}: Invoke-Pre25H2CompatHandoff call not found in the main block`);
+const compatTail = tailOf(single[COMPAT].rest, COMPAT);
+const modTail = tailOf(payloadOf(read(MOD_MAIN)), MOD_MAIN);
+ok(mainTail.replace(handoffRe, '') === compatTail, `main block: ${MAIN} differs from ${COMPAT} (beyond the handoff call)`);
+ok(modTail === compatTail, `main block: ${MOD_MAIN} differs from ${COMPAT}`);
+
+// ---------------------------------------------------------------------------
+// 4. Modular loader list
+// ---------------------------------------------------------------------------
+const modMain = payloadOf(read(MOD_MAIN));
+const listed = [...modMain.matchAll(/^\s+'((?:lib|steps)\\[^']+)'/gm)].map(m => m[1].replace(/\\/g, '/'));
+const expected = [
+  ...componentFiles.map(f => `lib/components/${f}`),
+  ...modFiles.filter(f => f !== MOD_MAIN).map(f => f.slice(MOD_DIR.length + 1)),
+];
+for (const e of expected) ok(listed.includes(e), `${MOD_MAIN}: module ${e} is not loaded`);
+for (const l of listed) ok(fs.existsSync(path.join(ROOT, MOD_DIR, l)), `${MOD_MAIN}: loads ${l}, which does not exist`);
+
+// ---------------------------------------------------------------------------
+// 5. Stale or unsafe patterns (component blocks excluded: they are checked upstream)
+// ---------------------------------------------------------------------------
+const FORBIDDEN = [
+  { name: 'Write-Progress (replaced by the Toolkit-Activity status line)', re: /\bWrite-Progress\b/i },
+  { name: '[Environment]::Exit (skips finally blocks; use exit N)', re: /\[Environment\]::Exit/i },
+  { name: 'Read-Host (blocks forever; use the timed prompts)', re: /\bRead-Host\b/i },
+  { name: 'wmic.exe', re: /\bwmic(\.exe)?\b/i },
+  { name: 'Get-WmiObject (removed in PowerShell 7)', re: /\bGet-WmiObject\b/i },
+  { name: 'Repair-WindowsImage (dism.exe /English is used so progress and results can be read)', re: /\bRepair-WindowsImage\b/i },
+  { name: 'TOOLKIT_NON_INTERACTIVE (old name; the launcher sets TOOLKIT_NONINTERACTIVE)', re: /TOOLKIT_NON_INTERACTIVE/ },
+  { name: 'Restart-Computer (restarts go through Request-Restart and the RESTART word)', re: /\bRestart-Computer\b/i },
+  { name: 'Start-Sleep -Seconds 30 (old fixed waits between steps)', re: /Start-Sleep\s+-Seconds\s+30\b/i },
+];
+const plainSources = [
+  [MAIN, single[MAIN].rest],
+  [COMPAT, single[COMPAT].rest],
+  ...modFiles.map(f => [f, payloadOf(read(f))]),
+];
+for (const [label, text] of plainSources) {
+  for (const p of FORBIDDEN) ok(!p.re.test(text), `${label}: ${p.name}`);
+  // shutdown.exe /r only inside Request-Restart
+  for (const [name, fn] of functionsOf(text, label)) {
+    if (/shutdown\.exe/i.test(fn)) ok(name === 'Request-Restart', `${label}: ${name} calls shutdown.exe; only Request-Restart may`);
+  }
+  // 6. typed words and exit codes
+  for (const m of text.matchAll(/Confirm-RiskyStep\s+-Word\s+'([^']+)'/g)) {
+    ok(CONFIRM_WORDS.has(m[1]), `${label}: confirmation word ${m[1]} is not one of ${[...CONFIRM_WORDS].join(', ')}`);
+  }
+  for (const m of text.matchAll(/-ExitCode\s+(\d+)/g)) {
+    ok(EXIT_CODES.has(Number(m[1])), `${label}: exit code ${m[1]} is not documented (0-4)`);
+  }
+}
+for (const f of [MAIN, COMPAT, MOD_MAIN]) {
+  ok(/^set "TOOL_UAC_DEFAULT=N"$/m.test(read(f)), `${f}: TOOL_UAC_DEFAULT must be N for a tool that changes the system`);
+}
+
+// ---------------------------------------------------------------------------
+if (problems.length) {
+  for (const p of problems) console.log(`[FAIL] ${p}`);
+  console.log(`\nverify_toolkit: ${problems.length} problem(s) found in ${checks} checks.`);
   process.exit(1);
-});
+}
+console.log(`[ OK ] ${componentFiles.length} shared components identical in all three editions`);
+console.log(`[ OK ] ${compatFns.size} repair functions identical in ${MAIN}, ${COMPAT} and ${MOD_DIR}/`);
+console.log(`[ OK ] main block, modular loader list, forbidden patterns, confirmation words, exit codes`);
+console.log(`\nverify_toolkit: all ${checks} checks passed.`);

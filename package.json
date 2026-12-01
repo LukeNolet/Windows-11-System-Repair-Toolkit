@@ -1,14 +1,16 @@
 {
   "name": "windows11-repair-toolkit-web",
   "private": true,
-  "version": "2.0.0",
+  "version": "2.1.0",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
     "start": "NODE_ENV=production tsx server.ts",
     "lint": "tsc --noEmit",
-    "verify": "node scripts/verify_toolkit.mjs"
+    "verify": "node tools/verify-toolkit.mjs && node scripts/verify_toolkit.mjs",
+    "test": "node --test src/data/toolkitData.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
