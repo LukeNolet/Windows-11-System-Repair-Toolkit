@@ -3,14 +3,14 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Windows 10 and 11 System Repair Toolkit (Modular)
 :: File    : modular\windows11_repair.cmd
-:: Version : 2.1.0
+:: Version : 2.1.1
 :: Target  : Windows 10 and Windows 11, all builds (loads lib\*.cmd and steps\*.cmd)
 :: Runtime : PowerShell 7.x if installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Usage   : windows11_repair.cmd [switches] [script-to-wrap [args]]   (/? for help)
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Windows 10 and 11 System Repair Toolkit - Modular"
-set "TOOL_VERSION=2.1.0"
+set "TOOL_VERSION=2.1.1"
 set "TOOL_TITLE=Windows 10/11 System Repair Toolkit (Modular)"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to run DISM and SFC, read the servicing state,"
 set "TOOL_ADMIN_REASON2=and schedule a restart when you confirm one."

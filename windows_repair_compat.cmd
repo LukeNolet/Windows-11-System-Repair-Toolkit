@@ -3,14 +3,14 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Windows 10 and 11 System Repair Toolkit (Compat, 24H2 and older)
 :: File    : windows_repair_compat.cmd
-:: Version : 2.1.0
+:: Version : 2.1.1
 :: Target  : Windows 10 (1507-22H2, LTSC) and Windows 11 up to 24H2 (Build < 26200)
 :: Runtime : PowerShell 7.x if installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Usage   : windows_repair_compat.cmd [switches] [script-to-wrap [args]]   (/? for help)
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Windows 10 and 11 System Repair Toolkit - Compat, 24H2 and older"
-set "TOOL_VERSION=2.1.0"
+set "TOOL_VERSION=2.1.1"
 set "TOOL_TITLE=Windows 10/11 System Repair Toolkit (Compat)"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to run DISM and SFC, read the servicing state,"
 set "TOOL_ADMIN_REASON2=and schedule a restart when you confirm one."
@@ -267,7 +267,9 @@ $ErrorActionPreference = 'Stop'
 # ============================================================================
 # Shared components
 # ============================================================================
-# >>> COMPONENT console/Toolkit-ScrollbackReplay.ps1 1.1.0 - verbatim copy from Powershell-sub-components-, do not edit here
+# Each block is an unchanged copy of modular/lib/components/<file>, which comes from
+# github.com/LukeNolet/Powershell-sub-components-. Refresh with: node tools/sync-components.mjs
+# >>> COMPONENT modular/lib/components/Toolkit-ScrollbackReplay.ps1
 # ============================================================================
 # Component : Toolkit-ScrollbackReplay
 # Version   : 1.1.0
@@ -509,9 +511,9 @@ function Wait-ToolkitExitKey {
         try { [System.IO.File]::WriteAllText($PausedFlagPath, '1', [System.Text.Encoding]::ASCII) } catch {}
     }
 }
-# <<< COMPONENT console/Toolkit-ScrollbackReplay.ps1
+# <<< COMPONENT modular/lib/components/Toolkit-ScrollbackReplay.ps1
 
-# >>> COMPONENT console/Toolkit-SessionGuards.ps1 1.0.0 - verbatim copy from Powershell-sub-components-, do not edit here
+# >>> COMPONENT modular/lib/components/Toolkit-SessionGuards.ps1
 # ============================================================================
 # Component : Toolkit-SessionGuards
 # Version   : 1.0.0
@@ -709,12 +711,12 @@ function Exit-ToolkitSessionGuards {
         $script:ToolkitGuardSleepActive = $false
     }
 }
-# <<< COMPONENT console/Toolkit-SessionGuards.ps1
+# <<< COMPONENT modular/lib/components/Toolkit-SessionGuards.ps1
 
-# >>> COMPONENT console/Toolkit-Activity.ps1 1.0.0 - verbatim copy from Powershell-sub-components-, do not edit here
+# >>> COMPONENT modular/lib/components/Toolkit-Activity.ps1
 # ============================================================================
 # Component : Toolkit-Activity
-# Version   : 1.0.0
+# Version   : 1.0.1
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: optional console/Toolkit-SessionGuards.ps1 (Set-ToolkitTaskbarProgress,
 #             used for the Windows Terminal tab/taskbar indicator when loaded)
@@ -987,7 +989,10 @@ function Write-ToolkitActivityStatus {
     if ($st.Waiting) { $line += '  (waiting for input)' }
 
     $width = 79
-    try { $width = [Math]::Max(20, [Console]::WindowWidth - 1) } catch {}
+    try {
+        $ww = [int][Console]::WindowWidth
+        if ($ww -gt 20) { $width = $ww - 1 }
+    } catch {}
     if ($line.Length -gt $width) { $line = $line.Substring(0, $width) }
     $pad = [Math]::Max($line.Length, $script:ToolkitActivityLineWidth)
     try {
@@ -1293,14 +1298,15 @@ function Invoke-ToolkitProcessWithActivity {
         DurationText = (Format-ToolkitDuration -Duration $duration)
     }
 }
-# <<< COMPONENT console/Toolkit-Activity.ps1
+# <<< COMPONENT modular/lib/components/Toolkit-Activity.ps1
 
-# >>> COMPONENT console/Toolkit-Confirm.ps1 1.0.0 - verbatim copy from Powershell-sub-components-, do not edit here
+# >>> COMPONENT modular/lib/components/Toolkit-Confirm.ps1
 # ============================================================================
 # Component : Toolkit-Confirm
-# Version   : 1.0.0
+# Version   : 1.0.1
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
-# Depends on: nothing (self-contained)
+# Depends on: optional console/Toolkit-Activity.ps1 (title and taskbar show
+#             WAITING FOR INPUT while the prompt is open)
 # Purpose   : Typed-word confirmation for actions that could cause problems on
 #             the system (repairs, reboots, policy or firmware changes, Sysprep,
 #             BitLocker suspension). The operator must type a caller-chosen word
@@ -1392,6 +1398,22 @@ function Read-ToolkitTypedConfirmation {
     }
     Write-Host $rule -ForegroundColor Yellow
 
+    $waitCmd = Get-Command -Name Set-ToolkitActivityWaiting -CommandType Function -ErrorAction SilentlyContinue
+    if ($null -ne $waitCmd) { try { Set-ToolkitActivityWaiting -Waiting $true } catch {} }
+    try {
+        return (Read-ToolkitConfirmAttempts -WordUpper $wordUpper -Prompt $Prompt -TimeoutSeconds $TimeoutSeconds -MaxAttempts $MaxAttempts)
+    } finally {
+        if ($null -ne $waitCmd) { try { Set-ToolkitActivityWaiting -Waiting $false } catch {} }
+    }
+}
+
+function Read-ToolkitConfirmAttempts {
+    param(
+        [string]$WordUpper,
+        [string]$Prompt,
+        [int]$TimeoutSeconds,
+        [int]$MaxAttempts
+    )
     $attempt = 0
     while ($attempt -lt $MaxAttempts) {
         $attempt++
@@ -1471,9 +1493,9 @@ function Read-ToolkitConfirmLine {
         }
     }
 }
-# <<< COMPONENT console/Toolkit-Confirm.ps1
+# <<< COMPONENT modular/lib/components/Toolkit-Confirm.ps1
 
-# >>> COMPONENT system/Toolkit-MemoryCheck.ps1 1.0.0 - verbatim copy from Powershell-sub-components-, do not edit here
+# >>> COMPONENT modular/lib/components/Toolkit-MemoryCheck.ps1
 # ============================================================================
 # Component : Toolkit-MemoryCheck
 # Version   : 1.0.0
@@ -1624,12 +1646,12 @@ function Test-ToolkitFreeMemory {
         Source        = $st.Source
     }
 }
-# <<< COMPONENT system/Toolkit-MemoryCheck.ps1
+# <<< COMPONENT modular/lib/components/Toolkit-MemoryCheck.ps1
 
-# >>> COMPONENT core/Toolkit-SafeHelpers.ps1 1.0.0 - verbatim copy from Powershell-sub-components-, do not edit here
+# >>> COMPONENT modular/lib/components/Toolkit-SafeHelpers.ps1
 # ============================================================================
 # Component : Toolkit-SafeHelpers
-# Version   : 1.0.0
+# Version   : 1.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: nothing
 # Purpose   : Small StrictMode-safe building blocks used by every tool.
@@ -1642,6 +1664,13 @@ function Test-ToolkitFreeMemory {
 #               Test-ToolkitAdministrator   - elevated token check
 #               Test-ToolkitInteractiveSession - safe to prompt the user?
 #               Get-ToolkitRegValue         - read one registry value or a default
+#               Get-ToolkitRegistryItem     - all values of a key, 64-bit view (1.1.0)
+#               Test-ToolkitRegistryKey     - key exists, 64-bit view (1.1.0)
+#             1.1.0: a 32-bit PowerShell on 64-bit Windows sees HKLM\SOFTWARE
+#             through WOW6432Node, where CurrentVersion lacks values such as
+#             UBR and InstallDate and the servicing keys do not exist. The two
+#             new functions always read the native (64-bit) view, and
+#             Get-ToolkitRegValue now uses them.
 # Source    : Windows11-EventViewer-Diagnostic v2.5.0 (Common-Helpers.ps1),
 #             and Audit Mode v3.1.0 (Get-RegVal), renamed with the Toolkit-
 #             prefix. Behaviour is unchanged.
@@ -1727,6 +1756,76 @@ function Test-ToolkitInteractiveSession {
     }
 }
 
+function ConvertTo-ToolkitNativeRegPath {
+    param([string]$Path)
+    $m = [regex]::Match($Path, '^(?i)(HKLM|HKEY_LOCAL_MACHINE|HKCU|HKEY_CURRENT_USER):?\\(.*)$')
+    if (-not $m.Success) { return $null }
+    $hive = [Microsoft.Win32.RegistryHive]::LocalMachine
+    if ($m.Groups[1].Value -match '^(?i)HKCU|HKEY_CURRENT_USER$') { $hive = [Microsoft.Win32.RegistryHive]::CurrentUser }
+    return @($hive, $m.Groups[2].Value.TrimEnd('\'))
+}
+
+function Open-ToolkitNativeRegKey {
+    param([string]$Path)
+    $parts = ConvertTo-ToolkitNativeRegPath -Path $Path
+    if ($null -eq $parts) { return $null }
+    $view = [Microsoft.Win32.RegistryView]::Default
+    if ([Environment]::Is64BitOperatingSystem) { $view = [Microsoft.Win32.RegistryView]::Registry64 }
+    $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey($parts[0], $view)
+    try {
+        return $base.OpenSubKey($parts[1], $false)
+    } finally {
+        $base.Dispose()
+    }
+}
+
+function Test-ToolkitRegistryKey {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+    try {
+        $k = Open-ToolkitNativeRegKey -Path $Path
+        if ($null -eq $k) {
+            if ($null -eq (ConvertTo-ToolkitNativeRegPath -Path $Path)) { return (Test-Path -LiteralPath $Path) }
+            return $false
+        }
+        $k.Dispose()
+        return $true
+    } catch {
+        return (Test-Path -LiteralPath $Path)
+    }
+}
+
+function Get-ToolkitRegistryItem {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path
+    )
+    try {
+        $k = Open-ToolkitNativeRegKey -Path $Path
+        if ($null -eq $k) {
+            if ($null -eq (ConvertTo-ToolkitNativeRegPath -Path $Path)) {
+                return (Get-ItemProperty -LiteralPath $Path -ErrorAction Stop)
+            }
+            return $null
+        }
+        try {
+            $h = [ordered]@{}
+            foreach ($n in $k.GetValueNames()) {
+                $key = $n
+                if ([string]::IsNullOrEmpty($key)) { $key = '(default)' }
+                $h[$key] = $k.GetValue($n, $null, [Microsoft.Win32.RegistryValueOptions]::None)
+            }
+            return [PSCustomObject]$h
+        } finally {
+            $k.Dispose()
+        }
+    } catch {
+        try { return (Get-ItemProperty -LiteralPath $Path -ErrorAction Stop) } catch { return $null }
+    }
+}
+
 function Get-ToolkitRegValue {
     param(
         [Parameter(Mandatory = $true)]
@@ -1736,22 +1835,19 @@ function Get-ToolkitRegValue {
         [Parameter(Mandatory = $false)]
         $DefaultValue = $null
     )
-    if (-not (Test-Path -LiteralPath $Path)) { return $DefaultValue }
-    try {
-        $item = Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
-        return (Get-ToolkitSafeProperty -InputObject $item -PropertyName $Name -DefaultValue $DefaultValue)
-    } catch {
-        return $DefaultValue
-    }
+    $item = Get-ToolkitRegistryItem -Path $Path
+    if ($null -eq $item) { return $DefaultValue }
+    return (Get-ToolkitSafeProperty -InputObject $item -PropertyName $Name -DefaultValue $DefaultValue)
 }
-# <<< COMPONENT core/Toolkit-SafeHelpers.ps1
+# <<< COMPONENT modular/lib/components/Toolkit-SafeHelpers.ps1
 
-# >>> COMPONENT system/Toolkit-OsInfo.ps1 1.0.0 - verbatim copy from Powershell-sub-components-, do not edit here
+# >>> COMPONENT modular/lib/components/Toolkit-OsInfo.ps1
 # ============================================================================
 # Component : Toolkit-OsInfo
-# Version   : 1.0.0
+# Version   : 1.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
-# Depends on: nothing (read-only registry and CIM)
+# Depends on: core/Toolkit-SafeHelpers.ps1 1.1.0 (Get-ToolkitRegistryItem, so a
+#             32-bit host reads the 64-bit CurrentVersion key)
 # Purpose   : One shared description of the running Windows installation.
 #               Get-ToolkitOsInfo - product, family (Windows 10 / Windows 11 /
 #                                   Windows Server), edition, version, build, UBR,
@@ -1771,7 +1867,7 @@ function Get-ToolkitOsInfo {
     param()
     $cvPath = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
     $cv = $null
-    try { $cv = Get-ItemProperty -LiteralPath $cvPath -ErrorAction Stop } catch {}
+    try { $cv = Get-ToolkitRegistryItem -Path $cvPath } catch {}
 
     $read = {
         param($Name)
@@ -1851,14 +1947,15 @@ function Get-ToolkitOsInfo {
         Summary          = ($product + ' ' + $displayVersion + ' (build ' + $fullBuild + ', ' + $osArch + ')').Replace('  ', ' ')
     }
 }
-# <<< COMPONENT system/Toolkit-OsInfo.ps1
+# <<< COMPONENT modular/lib/components/Toolkit-OsInfo.ps1
 
-# >>> COMPONENT system/Toolkit-PendingReboot.ps1 1.0.0 - verbatim copy from Powershell-sub-components-, do not edit here
+# >>> COMPONENT modular/lib/components/Toolkit-PendingReboot.ps1
 # ============================================================================
 # Component : Toolkit-PendingReboot
-# Version   : 1.0.0
+# Version   : 1.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
-# Depends on: nothing (read-only)
+# Depends on: core/Toolkit-SafeHelpers.ps1 1.1.0 (Test-ToolkitRegistryKey, so a
+#             32-bit host sees the 64-bit servicing keys)
 # Purpose   : One shared answer to "does Windows need a restart before we do
 #             more servicing?".
 #               Get-ToolkitPendingReboot [-IncludeFirmware]
@@ -1890,9 +1987,9 @@ function Get-ToolkitPendingReboot {
     $reasons = New-Object System.Collections.Generic.List[string]
     $cbs = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing'
     foreach ($k in @('RebootPending', 'RebootInProgress', 'PackagesPending')) {
-        if (Test-Path -LiteralPath (Join-Path $cbs $k)) { $reasons.Add('Component Based Servicing: ' + $k) }
+        if (Test-ToolkitRegistryKey -Path ($cbs + '\' + $k)) { $reasons.Add('Component Based Servicing: ' + $k) }
     }
-    if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') {
+    if (Test-ToolkitRegistryKey -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') {
         $reasons.Add('Windows Update: RebootRequired')
     }
     try {
@@ -1940,9 +2037,9 @@ function Get-ToolkitPendingReboot {
         ActiveServicing        = [string[]]$activeServicing.ToArray()
     }
 }
-# <<< COMPONENT system/Toolkit-PendingReboot.ps1
+# <<< COMPONENT modular/lib/components/Toolkit-PendingReboot.ps1
 
-# >>> COMPONENT system/Toolkit-PowerSource.ps1 1.0.0 - verbatim copy from Powershell-sub-components-, do not edit here
+# >>> COMPONENT modular/lib/components/Toolkit-PowerSource.ps1
 # ============================================================================
 # Component : Toolkit-PowerSource
 # Version   : 1.0.0
@@ -2007,12 +2104,12 @@ function Get-ToolkitPowerSource {
     }
     return [PSCustomObject]@{ State = 'Unknown'; ChargePercent = $charge; Detail = 'Battery present but the power source could not be determined.'; Source = 'Win32_Battery' }
 }
-# <<< COMPONENT system/Toolkit-PowerSource.ps1
+# <<< COMPONENT modular/lib/components/Toolkit-PowerSource.ps1
 
-# >>> COMPONENT security/Toolkit-BitLockerStatus.ps1 1.0.0 - verbatim copy from Powershell-sub-components-, do not edit here
+# >>> COMPONENT modular/lib/components/Toolkit-BitLockerStatus.ps1
 # ============================================================================
 # Component : Toolkit-BitLockerStatus
-# Version   : 1.0.0
+# Version   : 1.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe,
 #             Administrator for full detail (Win32_EncryptableVolume)
 # Depends on: nothing (read-only; it never suspends or changes BitLocker)
@@ -2038,7 +2135,9 @@ function Get-ToolkitPowerSource {
 #     SuspendCount (reboots left before protection resumes, -1 unknown),
 #     KeyProtectors (TPM, TpmPin, TpmStartupKey, TpmPinStartupKey,
 #     RecoveryPassword, ExternalKey, PublicKey, Passphrase, TpmCertificate,
-#     CngProtector), HasRecoveryPassword, HasPreBootPin, Source, Error
+#     CngProtector), HasRecoveryPassword, HasPreBootPin, RequiresBootInput
+#     (1.1.0: $true when a PIN, startup key or passphrase protector means
+#     someone must be present at the next boot), Source, Error
 # Source    : Merged from Get-BitLockerStatusFromCim / -FromModule (Secure Boot),
 #             Get-SystemDriveBitLockerSummary (DiskCheck),
 #             Get-FixedVolumeBitLockerState (Audit Mode) and
@@ -2081,6 +2180,7 @@ function Get-ToolkitBitLockerState {
         KeyProtectors       = [string[]]@()
         HasRecoveryPassword = $false
         HasPreBootPin       = $false
+        RequiresBootInput   = $false
         Source              = ''
         Error               = ''
     }
@@ -2172,13 +2272,16 @@ function Get-ToolkitBitLockerState {
 
     $r.HasRecoveryPassword = (@($r.KeyProtectors) -contains 'RecoveryPassword')
     $r.HasPreBootPin = ((@($r.KeyProtectors) -contains 'TpmPin') -or (@($r.KeyProtectors) -contains 'TpmPinStartupKey'))
+    foreach ($kpName in @('TpmPin', 'TpmStartupKey', 'TpmPinStartupKey', 'ExternalKey', 'Passphrase')) {
+        if (@($r.KeyProtectors) -contains $kpName) { $r.RequiresBootInput = $true }
+    }
     # Protection off on an encrypted volume that still has protectors = suspended
     if ($r.ProtectionOn -eq $false -and $r.ConversionStatus -ne 'FullyDecrypted' -and $r.ConversionStatus -ne 'Unknown' -and @($r.KeyProtectors).Count -gt 0) {
         $r.Protection = 'Suspended'
     }
     return [PSCustomObject]$r
 }
-# <<< COMPONENT security/Toolkit-BitLockerStatus.ps1
+# <<< COMPONENT modular/lib/components/Toolkit-BitLockerStatus.ps1
 
 # ============================================================================
 # Repair functions (kept identical in windows11_repair.cmd, windows_repair_compat.cmd
@@ -2456,12 +2559,7 @@ function Confirm-RiskyStep {
         [string[]]$Details = @()
     )
     Clear-ToolkitActivityStatus
-    Set-ToolkitActivityWaiting -Waiting $true
-    try {
-        $ok = Read-ToolkitTypedConfirmation -Word $Word -Prompt $Prompt -Details $Details -TimeoutSeconds 300 -NonInteractive ($env:TOOLKIT_NONINTERACTIVE -eq '1')
-    } finally {
-        Set-ToolkitActivityWaiting -Waiting $false
-    }
+    $ok = Read-ToolkitTypedConfirmation -Word $Word -Prompt $Prompt -Details $Details -TimeoutSeconds 300 -NonInteractive ($env:TOOLKIT_NONINTERACTIVE -eq '1')
     $txt = if ($ok) { 'confirmed' } else { 'not confirmed' }
     Write-LogOnly "  [Confirm $Word] $Prompt -> $txt"
     return [bool]$ok
@@ -2646,9 +2744,8 @@ function Request-Restart {
     }
 
     $bl = Get-ToolkitBitLockerState -MountPoint $env:SystemDrive
-    $needsKey = $bl.HasPreBootPin -or (@($bl.KeyProtectors) -contains 'TpmStartupKey')
-    if ($bl.ProtectionOn -eq $true -and $needsKey) {
-        Write-Log "[WARN] BitLocker on $env:SystemDrive asks for a PIN or startup key at boot ($($bl.KeyProtectors -join ', ')). Someone must unlock the PC at restart."
+    if ($bl.ProtectionOn -eq $true -and $bl.RequiresBootInput) {
+        Write-Log "[WARN] BitLocker on $env:SystemDrive asks for a PIN, startup key or passphrase at boot ($($bl.KeyProtectors -join ', ')). Someone must unlock the PC at restart."
     } elseif ($bl.Found) {
         Write-Log "  [BitLocker] $env:SystemDrive protection $($bl.Protection); no pre-boot PIN or startup key (checked with $($bl.Source))."
     } else {

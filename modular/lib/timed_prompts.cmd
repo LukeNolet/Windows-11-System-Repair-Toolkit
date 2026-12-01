@@ -7,7 +7,7 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module lib\timed_prompts.cmd of the modular System Repair Toolkit v2.1.0.
+# Module lib\timed_prompts.cmd of the modular System Repair Toolkit v2.1.1.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
@@ -162,12 +162,7 @@ function Confirm-RiskyStep {
         [string[]]$Details = @()
     )
     Clear-ToolkitActivityStatus
-    Set-ToolkitActivityWaiting -Waiting $true
-    try {
-        $ok = Read-ToolkitTypedConfirmation -Word $Word -Prompt $Prompt -Details $Details -TimeoutSeconds 300 -NonInteractive ($env:TOOLKIT_NONINTERACTIVE -eq '1')
-    } finally {
-        Set-ToolkitActivityWaiting -Waiting $false
-    }
+    $ok = Read-ToolkitTypedConfirmation -Word $Word -Prompt $Prompt -Details $Details -TimeoutSeconds 300 -NonInteractive ($env:TOOLKIT_NONINTERACTIVE -eq '1')
     $txt = if ($ok) { 'confirmed' } else { 'not confirmed' }
     Write-LogOnly "  [Confirm $Word] $Prompt -> $txt"
     return [bool]$ok

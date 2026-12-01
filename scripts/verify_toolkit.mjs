@@ -8,9 +8,10 @@
  *   windows_repair_compat.cmd   (Windows 10 and Windows 11 24H2 and older)
  *   modular/                    (same functions split into lib\*.cmd and steps\*.cmd)
  * This script fails when the copies drift apart:
- *   1. Shared components: every block embedded between "# >>> COMPONENT" and
- *      "# <<< COMPONENT" equals modular/lib/components/<name>.ps1 byte for byte, and
- *      both single-file editions embed the same set.
+ *   1. Shared components: every block embedded between "# >>> COMPONENT <path>" and
+ *      "# <<< COMPONENT <path>" equals that file under modular/lib/components/, and
+ *      both single-file editions embed the same set (tools/sync-components.mjs keeps
+ *      them in step; this check also covers the modular loader list).
  *   2. Function parity: each repair function has the same text in all three copies.
  *      Only the handoff helpers (main edition) and the module loader (modular) differ.
  *   3. The main block (from "# Session state" to the end) is identical, apart from
@@ -52,12 +53,12 @@ const payloadOf = text => {
 // Split a payload into component blocks and the rest
 function splitComponents(payload, label) {
   const blocks = new Map();
-  const re = /^# >>> COMPONENT (\S+) (\S+)[^\n]*\n([\s\S]*?)^# <<< COMPONENT \1\n/gm;
+  const re = /^# >>> COMPONENT (\S+)\n([\s\S]*?)^# <<< COMPONENT \1\n/gm;
   let rest = payload;
   let m;
   while ((m = re.exec(payload)) !== null) {
     ok(!blocks.has(m[1]), `${label}: component ${m[1]} is embedded twice`);
-    blocks.set(m[1], { version: m[2], text: m[3] });
+    blocks.set(m[1], { text: m[2] });
     rest = rest.replace(m[0], '');
   }
   return { blocks, rest };
@@ -97,11 +98,11 @@ for (const file of [MAIN, COMPAT]) {
   ok(JSON.stringify(names) === JSON.stringify(componentFiles),
     `${file}: embedded components [${names.join(', ')}] differ from ${COMPONENT_DIR} [${componentFiles.join(', ')}]`);
   for (const [name, block] of blocks) {
+    ok(path.dirname(name) === COMPONENT_DIR, `${file}: component marker ${name} must point into ${COMPONENT_DIR}/`);
     const local = componentText.get(path.basename(name));
     if (!ok(local !== undefined, `${file}: component ${name} has no copy in ${COMPONENT_DIR}`)) continue;
-    ok(block.text === local, `${file}: component ${name} differs from ${COMPONENT_DIR}/${path.basename(name)} (copy it unchanged from Powershell-sub-components-)`);
-    const ver = (local.match(/^# Version\s*:\s*(\S+)/m) || [])[1];
-    ok(ver === block.version, `${file}: component ${name} marker says ${block.version}, file header says ${ver}`);
+    ok(block.text === local, `${file}: component ${name} differs from ${name} (run node tools/sync-components.mjs)`);
+    ok(/^# Version\s*:\s*\d+\.\d+\.\d+/m.test(local), `${name}: Version header missing`);
   }
 }
 

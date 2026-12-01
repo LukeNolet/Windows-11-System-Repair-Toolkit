@@ -4,6 +4,14 @@ All notable changes to the Windows 10 and Windows 11 System Repair Toolkit are d
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html), formatted for clean rendering in GitHub Flavored Markdown.
 
+## [2.1.1] - 2026-12-01
+
+### Changed
+- **Shared components from Powershell-sub-components 1.3.x:** `Toolkit-Confirm` 1.0.1 (the window title and taskbar show that a typed confirmation is waiting), `Toolkit-Activity` and `Toolkit-BitLockerStatus` 1.1.0 (`RequiresBootInput` covers PIN, startup key and passphrase). The restart warning now uses `RequiresBootInput` instead of a local protector list.
+- **Component markers** use the shared format `# >>> COMPONENT modular/lib/components/<file>`, so `tools/sync-components.mjs` refreshes the embedded copies and its `--check` runs on every pull request.
+- **Shared tools** `verify-toolkit.mjs`, `sync-launcher.mjs`, `Test-ToolkitLaunchers.ps1`, `sync-components.mjs` and the workflow copied unchanged from the shared repository.
+- **`GEMINI.md`** names [Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-) as the one source of truth for shared code.
+
 ## [2.1.0] - 2026-12-01
 
 ### Added

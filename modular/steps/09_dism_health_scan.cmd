@@ -7,7 +7,7 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\09_dism_health_scan.cmd of the modular System Repair Toolkit v2.1.0.
+# Module steps\09_dism_health_scan.cmd of the modular System Repair Toolkit v2.1.1.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 

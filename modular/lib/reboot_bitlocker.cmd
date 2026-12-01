@@ -7,7 +7,7 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module lib\reboot_bitlocker.cmd of the modular System Repair Toolkit v2.1.0.
+# Module lib\reboot_bitlocker.cmd of the modular System Repair Toolkit v2.1.1.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
@@ -23,9 +23,8 @@ function Request-Restart {
     }
 
     $bl = Get-ToolkitBitLockerState -MountPoint $env:SystemDrive
-    $needsKey = $bl.HasPreBootPin -or (@($bl.KeyProtectors) -contains 'TpmStartupKey')
-    if ($bl.ProtectionOn -eq $true -and $needsKey) {
-        Write-Log "[WARN] BitLocker on $env:SystemDrive asks for a PIN or startup key at boot ($($bl.KeyProtectors -join ', ')). Someone must unlock the PC at restart."
+    if ($bl.ProtectionOn -eq $true -and $bl.RequiresBootInput) {
+        Write-Log "[WARN] BitLocker on $env:SystemDrive asks for a PIN, startup key or passphrase at boot ($($bl.KeyProtectors -join ', ')). Someone must unlock the PC at restart."
     } elseif ($bl.Found) {
         Write-Log "  [BitLocker] $env:SystemDrive protection $($bl.Protection); no pre-boot PIN or startup key (checked with $($bl.Source))."
     } else {
