@@ -236,3 +236,23 @@ servicing branch through an enablement package (18362/18363, 19041 to 19045, 226
 - [Get-BitLockerVolume](https://learn.microsoft.com/en-us/powershell/module/bitlocker/get-bitlockervolume) - Microsoft Learn: BitLocker PIN and startup key check before a restart.
 - [shutdown](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/shutdown) - Microsoft Learn: `shutdown /r /t 120 /d p:2:2` and cancelling with `shutdown /a`.
 - [Deprecated features for Windows client](https://learn.microsoft.com/en-us/windows/whats-new/deprecated-features) - Microsoft Learn: why the scripts avoid WMIC, VBScript and `Get-WmiObject`.
+- [Get-WindowsImage](https://learn.microsoft.com/en-us/powershell/module/dism/get-windowsimage) - Microsoft Learn: image index listing, cited in the compatibility report as the PowerShell counterpart of `/Get-WimInfo`.
+- [Repair-WindowsImage](https://learn.microsoft.com/en-us/powershell/module/dism/repair-windowsimage) - Microsoft Learn: the PowerShell counterpart of DISM RestoreHealth, cited in the compatibility report.
+- [about_Language_Modes](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_language_modes) - Microsoft Learn: ConstrainedLanguage mode and `Add-Type`, checked in the compatibility report.
+- [about_Thread_Jobs](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_thread_jobs) - Microsoft Learn: `Start-ThreadJob` is not built into Windows PowerShell 5.1, so the scripts do not use it.
+- [ForEach-Object](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/foreach-object) - Microsoft Learn: `-Parallel` needs PowerShell 7, so the scripts do not use it.
+- [Set-StrictMode](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/set-strictmode) - Microsoft Learn: `-Version 2.0` rules every payload follows.
+- [Get-WmiObject](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/get-wmiobject) - Microsoft Learn: Windows PowerShell 5.1 only; the scripts use `Get-CimInstance` instead.
+- [Split-Path](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/split-path) - Microsoft Learn: `-LiteralPath` and `-Parent` parameter sets in Windows PowerShell 5.1.
+- [Start-Process](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/start-process) - Microsoft Learn: `-ArgumentList` quoting for DISM, SFC and the elevation hand-off.
+- [NCSI frequently asked questions](https://learn.microsoft.com/en-us/windows-server/networking/ncsi/ncsi-frequently-asked-questions) - Microsoft Learn: the NCSI probe addresses used by the internet check.
+- [WSL interop](https://learn.microsoft.com/en-us/windows/dev-environment/wsl-interop) - Microsoft Learn: starting the `.cmd` from WSL or Git Bash, covered in the compatibility report.
+- [What's new in Windows 11 IoT Enterprise, version 26H2](https://learn.microsoft.com/en-us/windows/iot/iot-enterprise/whats-new/windows-11-iot-enterprise-26h2) - Microsoft Learn: WMIC and inline MSHTA removals listed in the compatibility report.
+- [Resolved issues in Windows 11, version 25H2](https://learn.microsoft.com/en-us/windows/release-health/resolved-issues-windows-11-25h2) - Microsoft Learn: Administrator protection notes in the compatibility report.
+- [Features and functionality removed in Windows client](https://learn.microsoft.com/en-us/windows/whats-new/removed-features) - Microsoft Learn: WMIC and PowerShell 2.0 removal dates.
+- [What's new in Windows 11, version 25H2 for IT pros](https://learn.microsoft.com/en-us/windows/whats-new/whats-new-windows-11-version-25h2) - Microsoft Learn: 25H2 changes checked in the compatibility report.
+- [What's new in Windows 11, version 26H2 for IT pros](https://learn.microsoft.com/en-us/windows/whats-new/whats-new-windows-11-version-26h2) - Microsoft Learn: 26H2 changes checked in the compatibility report.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
