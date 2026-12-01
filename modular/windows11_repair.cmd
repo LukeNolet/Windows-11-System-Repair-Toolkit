@@ -3,14 +3,14 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Windows 10 and 11 System Repair Toolkit (Modular)
 :: File    : modular\windows11_repair.cmd
-:: Version : 2.1.1
+:: Version : 2.2.0
 :: Target  : Windows 10 and Windows 11, all builds (loads lib\*.cmd and steps\*.cmd)
 :: Runtime : PowerShell 7.x if installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Usage   : windows11_repair.cmd [switches] [script-to-wrap [args]]   (/? for help)
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Windows 10 and 11 System Repair Toolkit - Modular"
-set "TOOL_VERSION=2.1.1"
+set "TOOL_VERSION=2.2.0"
 set "TOOL_TITLE=Windows 10/11 System Repair Toolkit (Modular)"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to run DISM and SFC, read the servicing state,"
 set "TOOL_ADMIN_REASON2=and schedule a restart when you confirm one."
@@ -387,6 +387,13 @@ $script:RestartRequired = $false
 $script:SummaryWritten  = $false
 $script:RunResult       = 'Failed'
 $script:Guards          = $null
+# 64-bit dism.exe and sfc.exe are needed to service a 64-bit Windows. The launcher
+# always starts 64-bit PowerShell; if this payload is ever hosted by a 32-bit
+# process on 64-bit Windows, Sysnative reaches the real System32 (File System Redirector).
+$script:SysDir          = "$env:SystemRoot\System32"
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess -and (Test-Path -LiteralPath "$env:SystemRoot\Sysnative\dism.exe")) {
+    $script:SysDir = "$env:SystemRoot\Sysnative"
+}
 
 # ----------------------------------------------------------------------------
 # Wrapper mode: a script was dropped on this file. Run it with QuickEdit off
@@ -452,6 +459,17 @@ try {
         'The session log lists every step that ran before the error.'
     )
 } finally {
+    if ($null -eq $global:TOOLKIT_EXIT_CODE) {
+        # Neither a notice nor the normal end set an exit code: Ctrl+C or a closed window stopped the run.
+        $script:RunResult = 'Cancelled'
+        $where = if ($script:StageIndex -gt 0) { "step $($script:StageIndex) of $($script:StageTotal) ($($script:StageName))" } else { 'start-up' }
+        Clear-ToolkitActivityStatus
+        Write-Log ''
+        Write-Log "[STOPPED] The run was interrupted (Ctrl+C) during $where."
+        Write-Log '          If DISM or SFC was running, wait until dism.exe and sfc.exe no longer show'
+        Write-Log '          in Task Manager, then run this script again.'
+        Write-RepairSummary
+    }
     Remove-TempWim
     Stop-ToolkitActivity -Result $script:RunResult
     Exit-ToolkitSessionGuards

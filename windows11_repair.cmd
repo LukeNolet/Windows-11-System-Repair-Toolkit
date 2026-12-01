@@ -3,14 +3,14 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Windows 11 System Repair Toolkit (Main, 25H2 and newer)
 :: File    : windows11_repair.cmd
-:: Version : 2.1.1
+:: Version : 2.2.0
 :: Target  : Windows 11 25H2 and newer (Build 26200+); hands off to windows_repair_compat.cmd on older builds
 :: Runtime : PowerShell 7.x if installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Usage   : windows11_repair.cmd [switches] [script-to-wrap [args]]   (/? for help)
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Windows 11 System Repair Toolkit - Main, 25H2 and newer"
-set "TOOL_VERSION=2.1.1"
+set "TOOL_VERSION=2.2.0"
 set "TOOL_TITLE=Windows 11 System Repair Toolkit (25H2+)"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to run DISM and SFC, read the servicing state,"
 set "TOOL_ADMIN_REASON2=and schedule a restart when you confirm one."
@@ -2636,6 +2636,11 @@ function Invoke-DismFailure {
         '0x00000057' = @('0x57 ERROR_INVALID_PARAMETER', 'A DISM option or the /Source path was not valid.', 'Check the media path and image index (dism /Get-WimInfo) and dism.log.', 'Make sure the 64-bit System32\dism.exe is used.')
         '0x80070005' = @('0x80070005 E_ACCESSDENIED', 'Access was denied to system files, the component store or the repair media.', 'Confirm the script runs as Administrator and the media is readable; check antivirus tamper protection.', "Look in $env:SystemRoot\Logs\DISM\dism.log for the blocked path.")
         '0x00000005' = @('0x80070005 E_ACCESSDENIED', 'Access was denied to system files, the component store or the repair media.', 'Confirm the script runs as Administrator and the media is readable; check antivirus tamper protection.', "Look in $env:SystemRoot\Logs\DISM\dism.log for the blocked path.")
+        '0x80070020' = @('0x80070020 ERROR_SHARING_VIOLATION', 'A file DISM needed was in use by another process (often antivirus or backup software scanning the component store).', 'Pause third-party antivirus or backup software, or restart the PC.', 'Run the repair again.')
+        '0x00000020' = @('0x80070020 ERROR_SHARING_VIOLATION', 'A file DISM needed was in use by another process (often antivirus or backup software scanning the component store).', 'Pause third-party antivirus or backup software, or restart the PC.', 'Run the repair again.')
+        '0x8007000e' = @('0x8007000E ERROR_OUTOFMEMORY', 'Not enough memory was available to finish the operation.', 'Close other programs, or restart the PC to free memory.', 'Run the repair again.')
+        '0x0000000e' = @('0x8007000E ERROR_OUTOFMEMORY', 'Not enough memory was available to finish the operation.', 'Close other programs, or restart the PC to free memory.', 'Run the repair again.')
+        '0xc000013a' = @('0xC000013A STATUS_CONTROL_C_EXIT', 'DISM was stopped by Ctrl+C before it finished.', 'Wait until dism.exe no longer shows in Task Manager.', 'Run the repair again and let DISM finish.')
     }
     $logs = "Logs: $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log"
     if ($map.ContainsKey($hex)) {
@@ -2666,7 +2671,7 @@ function Invoke-DismImageOp {
     )
     $dismArgs = "/English /Online /Cleanup-Image /$Operation"
     if ($SourceArgs) { $dismArgs += " $SourceArgs" }
-    $run = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\dism.exe" -Arguments $dismArgs -Activity "DISM $Operation"
+    $run = Invoke-NativeTool -FilePath "$script:SysDir\dism.exe" -Arguments $dismArgs -Activity "DISM $Operation"
     $rc  = $run.ExitCode
     if ($rc -ne 0 -and $rc -ne 3010) { Invoke-DismFailure -Code $rc }
     if ($rc -eq 3010) { $script:RestartRequired = $true }
@@ -2696,7 +2701,7 @@ function Get-WindowsImageCompat {
         [Parameter(Mandatory)][string]$ImagePath,
         [int]$Index = 0
     )
-    $dismExe = "$env:SystemRoot\System32\dism.exe"
+    $dismExe = "$script:SysDir\dism.exe"
     if ($Index -gt 0) {
         $out = @(& $dismExe /English /Get-WimInfo "/WimFile:$ImagePath" "/Index:$Index" 2>&1)
         if ($LASTEXITCODE -ne 0) { Invoke-DismFailure -Code $LASTEXITCODE }
@@ -2726,9 +2731,14 @@ function Get-WindowsImageCompat {
 }
 
 function Remove-TempWim {
-    if (-not ($script:TempWim -and (Test-Path -LiteralPath $script:TempWim))) { return }
+    if (-not $script:TempWim) { return }
+    if (-not (Test-Path -LiteralPath $script:TempWim)) { $script:TempWim = $null; return }
     Remove-Item -LiteralPath $script:TempWim -Force -ErrorAction SilentlyContinue
-    Write-Log "[Cleanup] Removed the temporary image $($script:TempWim)"
+    if (Test-Path -LiteralPath $script:TempWim) {
+        Write-Log "[WARN] Could not remove the temporary image $($script:TempWim) (still in use?). Delete it by hand after DISM has finished."
+    } else {
+        Write-Log "[Cleanup] Removed the temporary image $($script:TempWim)"
+    }
     $script:TempWim = $null
 }
 
@@ -2753,8 +2763,14 @@ function Request-Restart {
     }
 
     Write-Log '[Running] shutdown.exe /r /t 120 /d p:2:2'
-    & "$env:SystemRoot\System32\shutdown.exe" /r /t 120 /d p:2:2 /c 'Windows repair script: restart to finish servicing. Save your work now.'
+    & "$script:SysDir\shutdown.exe" /r /t 120 /d p:2:2 /c 'Windows repair script: restart to finish servicing. Save your work now.'
     $rc = $LASTEXITCODE
+    if ($rc -eq 1190) {
+        # ERROR_SHUTDOWN_IS_SCHEDULED: a restart or shutdown is already counting down.
+        Write-Log '[WARN] A restart or shutdown is already scheduled on this PC (code 1190); no second one was added.'
+        Write-Log '       Let it run, or cancel it with: shutdown /a'
+        return $true
+    }
     if ($rc -ne 0) {
         Write-Log "[ERROR] shutdown.exe failed with code $rc. Restart the PC yourself to finish."
         return $false
@@ -2808,6 +2824,50 @@ function Invoke-WrapTarget {
     return $proc.ExitCode
 }
 
+function Get-UserWritableReason {
+    # Returns why standard users can change -Path, or '' when they cannot (or when it
+    # cannot be told). Checks allow entries for Everyone, Authenticated Users, Users
+    # and INTERACTIVE (by SID, so it works in every display language). A file counts
+    # when they can write, delete or re-permission it; a folder when they can delete
+    # its files or re-permission it. Fixed drives without NTFS or ReFS permissions
+    # (FAT32, exFAT) count as writable; a removable USB stick does not, because the
+    # README suggests running from one the technician keeps.
+    param([Parameter(Mandatory)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path)) { return '' }
+    $userSids = @('S-1-1-0', 'S-1-5-11', 'S-1-5-32-545', 'S-1-5-4')
+    try {
+        $item = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
+        $root = [IO.Path]::GetPathRoot($item.FullName)
+        if ($root -match '^[A-Za-z]:\\$') {
+            $drv = New-Object IO.DriveInfo($root)
+            if ($drv.IsReady -and $drv.DriveType -eq [IO.DriveType]::Fixed -and $drv.DriveFormat -notmatch '^(NTFS|ReFS)$') {
+                return "the $($drv.DriveFormat) drive $($root.TrimEnd('\')) has no file permissions"
+            }
+        }
+        $isDir = [bool]$item.PSIsContainer
+        $fsr   = [Security.AccessControl.FileSystemRights]
+        $mask  = if ($isDir) {
+            [int]($fsr::DeleteSubdirectoriesAndFiles -bor $fsr::ChangePermissions -bor $fsr::TakeOwnership)
+        } else {
+            [int]($fsr::WriteData -bor $fsr::AppendData -bor $fsr::Delete -bor $fsr::ChangePermissions -bor $fsr::TakeOwnership)
+        }
+        $acl = Get-Acl -LiteralPath $item.FullName -ErrorAction Stop
+        foreach ($ace in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            if ($ace.AccessControlType -ne [Security.AccessControl.AccessControlType]::Allow) { continue }
+            if (($ace.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly) -ne 0) { continue }
+            $sid = $ace.IdentityReference.Value
+            if ($userSids -notcontains $sid) { continue }
+            if (([int]$ace.FileSystemRights -band $mask) -ne 0) {
+                $who = try { $ace.IdentityReference.Translate([Security.Principal.NTAccount]).Value } catch { $sid }
+                return "$who has $($ace.FileSystemRights) on $($item.FullName)"
+            }
+        }
+    } catch {
+        return ''
+    }
+    return ''
+}
+
 function Test-AdminAndLaunchDir {
     Write-Log '[Check 1/11] Checking Administrator rights...'
     if (-not (Test-ToolkitAdministrator)) {
@@ -2827,6 +2887,19 @@ function Test-AdminAndLaunchDir {
             break
         }
     }
+    if (-not $script:UnsafeDir) {
+        # Folders made at the root of C: (for example C:\Scripts) inherit write access
+        # for Authenticated Users, so the folder and script permissions are read too.
+        foreach ($p in @($ScriptPath, $ScriptDir)) {
+            if ([string]::IsNullOrWhiteSpace($p)) { continue }
+            $why = Get-UserWritableReason -Path $p
+            if ($why) {
+                $script:UnsafeDir = $true
+                Write-Log "  [INFO] $why"
+                break
+            }
+        }
+    }
     if ($script:UnsafeDir) {
         Write-Log "  [WARN] Standard users can write to `"$ScriptDir`"."
         Write-Log '         An admin-only folder (for example C:\ProgramData\Scripts) is safer.'
@@ -2840,7 +2913,7 @@ function Test-AdminAndLaunchDir {
         }
         Write-Log "  [INFO] Continuing; logs go to $env:SystemRoot\Logs."
     } else {
-        Write-Log "  [PASS] `"$ScriptDir`" is outside the common user-writable folders."
+        Write-Log "  [PASS] Standard users cannot change `"$ScriptDir`" or the script."
     }
 
     Initialize-SessionLog
@@ -2927,7 +3000,7 @@ function Test-RuntimeAndLocks {
 
 function Test-DiskAndReboot {
     Write-Log "[Check 4/11] Checking the NTFS dirty bit on $env:SystemDrive..."
-    $fsOut = & "$env:SystemRoot\System32\fsutil.exe" dirty query $env:SystemDrive 2>&1
+    $fsOut = & "$script:SysDir\fsutil.exe" dirty query $env:SystemDrive 2>&1
     Write-LogOnly "  [fsutil] $($fsOut -join ' ')"
     $vol      = Get-CimInstance -ClassName Win32_Volume -Filter "DriveLetter='$env:SystemDrive'" -ErrorAction SilentlyContinue
     $dirtyVal = Get-ToolkitSafeProperty $vol 'DirtyBitSet' $null
@@ -3052,6 +3125,13 @@ function Resolve-RepairSource {
     }
 
     $images = @(Get-WindowsImageCompat -ImagePath $selectedFile)
+    if ($images.Count -eq 0) {
+        Show-RepairNotice -ExitCode 2 -Lines @(
+            "[STOPPED] DISM listed no editions in $selectedFile.",
+            "Check the media with: dism /Get-WimInfo /WimFile:`"$selectedFile`"",
+            'Use other media, or run again without media to use Windows Update.'
+        )
+    }
     foreach ($img in $images) {
         Write-Log ('    Index {0}: {1}' -f $img.ImageIndex, $img.ImageName)
     }
@@ -3152,6 +3232,13 @@ function Resolve-RepairSource {
     }
 
     if ($isSplitSwm) {
+        # Leftovers from an interrupted earlier run (plain files only, never links) are removed first.
+        Get-ChildItem -LiteralPath "$env:SystemRoot\Temp" -Filter 'dism_usb_source*.wim' -Force -ErrorAction SilentlyContinue |
+            Where-Object { -not $_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
+            ForEach-Object {
+                Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
+                if (-not (Test-Path -LiteralPath $_.FullName)) { Write-Log "  [Cleanup] Removed a temporary image left by an earlier run: $($_.FullName)" }
+            }
         $sysDriveLtr = $env:SystemDrive.Substring(0,1)
         $freeGb      = [int][Math]::Floor((Get-PSDrive -Name $sysDriveLtr -PSProvider FileSystem).Free / 1GB)
         Write-Log "  [Disk] $freeGb GB free on $env:SystemDrive (8 GB recommended for the export)."
@@ -3164,11 +3251,11 @@ function Resolve-RepairSource {
                 )
             }
         }
-        $script:TempWim = "$env:SystemRoot\Temp\dism_usb_source.wim"
-        Remove-TempWim
-        $script:TempWim = "$env:SystemRoot\Temp\dism_usb_source.wim"
+        # A new name every run: /Export-Image appends to an existing .wim, so a stale
+        # file left by an earlier run would shift the exported edition off index 1.
+        $script:TempWim = Join-Path "$env:SystemRoot\Temp" ('dism_usb_source_{0}.wim' -f [Guid]::NewGuid().ToString('N'))
         $exportArgs = '/English /Export-Image /SourceImageFile:"{0}" /SWMFile:"{1}" /SourceIndex:{2} /DestinationImageFile:"{3}" /CheckIntegrity' -f $selectedFile, $scan.SwmPattern, $chosenIdx, $script:TempWim
-        $exp = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\dism.exe" -Arguments $exportArgs -Activity 'Exporting the split image'
+        $exp = Invoke-NativeTool -FilePath "$script:SysDir\dism.exe" -Arguments $exportArgs -Activity 'Exporting the split image'
         if ($exp.ExitCode -ne 0) { Invoke-DismFailure -Code $exp.ExitCode }
         $dismSourceArg = "/Source:WIM:$($script:TempWim):1"
     } else {
@@ -3268,6 +3355,8 @@ function Test-WsusAndInternet {
     Write-Log '[Check 9/11] Checking internet access to Microsoft (NCSI test endpoints)...'
     $ncsiOk      = $false
     $ncsiMatched = ''
+    # Invoke-WebRequest in Windows PowerShell 5.1 draws its own progress bar; keep it off the screen.
+    $ProgressPreference = 'SilentlyContinue'
     foreach ($ep in @(
         @{ Uri = 'http://www.msftconnecttest.com/connecttest.txt'; Expect = 'Microsoft Connect Test' },
         @{ Uri = 'http://www.msftncsi.com/ncsi.txt';               Expect = 'Microsoft NCSI' }
@@ -3370,6 +3459,12 @@ function Invoke-HealthScan {
     }
 
     Write-Log "[WARN] ScanHealth result: $($scRes.ImageHealthState). A repair is recommended."
+    if ($scRes.ImageHealthState -eq 'NonRepairable') {
+        Write-Log '  [WARN] DISM reports that the component store cannot be repaired. RestoreHealth may still fail;'
+        Write-Log '         if it does, an in-place repair upgrade (keeps files and apps) is the next step.'
+    } elseif ($scRes.ImageHealthState -eq 'Unknown') {
+        Write-Log '  [INFO] The ScanHealth result text was not recognised; the full DISM output is in the session log.'
+    }
     $ok = Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Repair Windows now with DISM RestoreHealth and sfc /scannow?' -Details @(
         'DISM replaces damaged component store files; SFC then replaces damaged protected system files.',
         'This changes system files. It usually takes 15 to 60 minutes. Keep the PC plugged in.'
@@ -3398,10 +3493,52 @@ function Invoke-RestoreHealth {
     Complete-RepairStage -Result $rhNote
 }
 
+function Get-SfcCbsSummary {
+    # Reads the [SR] lines that SFC wrote to CBS.log since -Since. CBS.log is always
+    # English, so this works on every display language; sfc.exe's own console
+    # output is translated and is only matched in English.
+    # Line format: "yyyy-MM-dd HH:mm:ss, Info  CSI  00000008 [SR] <text>" (local time).
+    param(
+        [Parameter(Mandatory)][datetime]$Since,
+        [string]$Path = "$env:SystemRoot\Logs\CBS\CBS.log"
+    )
+    $r = [ordered]@{ Found = $false; Lines = @(); Verified = $false; Repaired = 0; CannotRepair = 0 }
+    if (-not (Test-Path -LiteralPath $Path)) { return [PSCustomObject]$r }
+    $cutoff = $Since.AddSeconds(-5)
+    $lines  = New-Object System.Collections.Generic.List[string]
+    $reader = $null
+    try {
+        $fs     = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+        $reader = New-Object IO.StreamReader($fs, $true)
+        while ($null -ne ($ln = $reader.ReadLine())) {
+            if ($ln.IndexOf('[SR]') -lt 0) { continue }
+            if ($ln -notmatch '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})') { continue }
+            $ts = [datetime]::MinValue
+            if (-not [datetime]::TryParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$ts)) { continue }
+            if ($ts -lt $cutoff) { continue }
+            $lines.Add($ln)
+        }
+    } catch {
+        return [PSCustomObject]$r
+    } finally {
+        if ($null -ne $reader) { $reader.Dispose() }
+    }
+    $r.Found = ($lines.Count -gt 0)
+    $r.Lines = [string[]]$lines.ToArray()
+    foreach ($ln in $lines) {
+        if ($ln -match '\[SR\] Verify complete') { $r.Verified = $true }
+        if ($ln -match '\[SR\] Cannot repair member file') { $r.CannotRepair++ }
+        elseif ($ln -match '\[SR\] (Repairing corrupted file|Repaired file)') { $r.Repaired++ }
+    }
+    return [PSCustomObject]$r
+}
+
 function Invoke-SfcScan {
     Wait-SkippableSeconds -Seconds 10 -NextStepLabel 'System File Checker'
     Start-RepairStage -Index 7 -Name 'System File Checker (sfc /scannow)'
-    $sfc = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\sfc.exe" -Arguments '/scannow' -Activity 'sfc /scannow'
+    $sfcStart = Get-Date
+    $sfc = Invoke-NativeTool -FilePath "$script:SysDir\sfc.exe" -Arguments '/scannow' -Activity 'sfc /scannow'
+    $cbs = Get-SfcCbsSummary -Since $sfcStart
     $joined = ($sfc.Lines -join "`n")
     $problem = $false
     if ($joined -match 'did not find any integrity violations') {
@@ -3414,6 +3551,13 @@ function Invoke-SfcScan {
     } elseif ($joined -match 'could not perform the requested operation') {
         $outcome = 'SFC could not run the scan'
         $problem = $true
+    } elseif ($cbs.CannotRepair -gt 0) {
+        $outcome = "Damaged files found; $($cbs.CannotRepair) could not be repaired (from CBS.log)"
+        $problem = $true
+    } elseif ($cbs.Repaired -gt 0) {
+        $outcome = 'Damaged files found and repaired (from CBS.log)'
+    } elseif ($cbs.Verified) {
+        $outcome = 'No integrity violations (from CBS.log)'
     } elseif ($sfc.ExitCode -eq 0) {
         $outcome = 'Finished (details in CBS.log)'
     } else {
@@ -3422,11 +3566,11 @@ function Invoke-SfcScan {
     }
     Complete-RepairStage -Result $outcome
 
-    $cbsLog = "$env:SystemRoot\Logs\CBS\CBS.log"
-    if (Test-Path -LiteralPath $cbsLog) {
-        Write-LogOnly '[Info] Last 15 [SR] lines from CBS.log:'
-        Select-String -LiteralPath $cbsLog -Pattern '\[SR\]' -ErrorAction SilentlyContinue |
-            Select-Object -Last 15 | ForEach-Object { Write-LogOnly "  [CBS-SR] $($_.Line)" }
+    if ($cbs.Found) {
+        Write-LogOnly ('[Info] CBS.log [SR] lines from this scan: {0} repaired, {1} could not be repaired. Last 15:' -f $cbs.Repaired, $cbs.CannotRepair)
+        @($cbs.Lines) | Select-Object -Last 15 | ForEach-Object { Write-LogOnly "  [CBS-SR] $_" }
+    } else {
+        Write-LogOnly '[Info] No [SR] lines from this scan were found in CBS.log.'
     }
     return [PSCustomObject]@{ Outcome = $outcome; Problem = $problem }
 }
@@ -3526,6 +3670,13 @@ $script:RestartRequired = $false
 $script:SummaryWritten  = $false
 $script:RunResult       = 'Failed'
 $script:Guards          = $null
+# 64-bit dism.exe and sfc.exe are needed to service a 64-bit Windows. The launcher
+# always starts 64-bit PowerShell; if this payload is ever hosted by a 32-bit
+# process on 64-bit Windows, Sysnative reaches the real System32 (File System Redirector).
+$script:SysDir          = "$env:SystemRoot\System32"
+if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess -and (Test-Path -LiteralPath "$env:SystemRoot\Sysnative\dism.exe")) {
+    $script:SysDir = "$env:SystemRoot\Sysnative"
+}
 
 # ----------------------------------------------------------------------------
 # Wrapper mode: a script was dropped on this file. Run it with QuickEdit off
@@ -3594,6 +3745,17 @@ try {
         'The session log lists every step that ran before the error.'
     )
 } finally {
+    if ($null -eq $global:TOOLKIT_EXIT_CODE) {
+        # Neither a notice nor the normal end set an exit code: Ctrl+C or a closed window stopped the run.
+        $script:RunResult = 'Cancelled'
+        $where = if ($script:StageIndex -gt 0) { "step $($script:StageIndex) of $($script:StageTotal) ($($script:StageName))" } else { 'start-up' }
+        Clear-ToolkitActivityStatus
+        Write-Log ''
+        Write-Log "[STOPPED] The run was interrupted (Ctrl+C) during $where."
+        Write-Log '          If DISM or SFC was running, wait until dism.exe and sfc.exe no longer show'
+        Write-Log '          in Task Manager, then run this script again.'
+        Write-RepairSummary
+    }
     Remove-TempWim
     Stop-ToolkitActivity -Result $script:RunResult
     Exit-ToolkitSessionGuards

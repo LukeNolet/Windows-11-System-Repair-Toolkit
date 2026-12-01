@@ -7,14 +7,56 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\11_sfc_finalize.cmd of the modular System Repair Toolkit v2.1.1.
+# Module steps\11_sfc_finalize.cmd of the modular System Repair Toolkit v2.2.0.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
+
+function Get-SfcCbsSummary {
+    # Reads the [SR] lines that SFC wrote to CBS.log since -Since. CBS.log is always
+    # English, so this works on every display language; sfc.exe's own console
+    # output is translated and is only matched in English.
+    # Line format: "yyyy-MM-dd HH:mm:ss, Info  CSI  00000008 [SR] <text>" (local time).
+    param(
+        [Parameter(Mandatory)][datetime]$Since,
+        [string]$Path = "$env:SystemRoot\Logs\CBS\CBS.log"
+    )
+    $r = [ordered]@{ Found = $false; Lines = @(); Verified = $false; Repaired = 0; CannotRepair = 0 }
+    if (-not (Test-Path -LiteralPath $Path)) { return [PSCustomObject]$r }
+    $cutoff = $Since.AddSeconds(-5)
+    $lines  = New-Object System.Collections.Generic.List[string]
+    $reader = $null
+    try {
+        $fs     = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]'ReadWrite, Delete')
+        $reader = New-Object IO.StreamReader($fs, $true)
+        while ($null -ne ($ln = $reader.ReadLine())) {
+            if ($ln.IndexOf('[SR]') -lt 0) { continue }
+            if ($ln -notmatch '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})') { continue }
+            $ts = [datetime]::MinValue
+            if (-not [datetime]::TryParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::None, [ref]$ts)) { continue }
+            if ($ts -lt $cutoff) { continue }
+            $lines.Add($ln)
+        }
+    } catch {
+        return [PSCustomObject]$r
+    } finally {
+        if ($null -ne $reader) { $reader.Dispose() }
+    }
+    $r.Found = ($lines.Count -gt 0)
+    $r.Lines = [string[]]$lines.ToArray()
+    foreach ($ln in $lines) {
+        if ($ln -match '\[SR\] Verify complete') { $r.Verified = $true }
+        if ($ln -match '\[SR\] Cannot repair member file') { $r.CannotRepair++ }
+        elseif ($ln -match '\[SR\] (Repairing corrupted file|Repaired file)') { $r.Repaired++ }
+    }
+    return [PSCustomObject]$r
+}
 
 function Invoke-SfcScan {
     Wait-SkippableSeconds -Seconds 10 -NextStepLabel 'System File Checker'
     Start-RepairStage -Index 7 -Name 'System File Checker (sfc /scannow)'
-    $sfc = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\sfc.exe" -Arguments '/scannow' -Activity 'sfc /scannow'
+    $sfcStart = Get-Date
+    $sfc = Invoke-NativeTool -FilePath "$script:SysDir\sfc.exe" -Arguments '/scannow' -Activity 'sfc /scannow'
+    $cbs = Get-SfcCbsSummary -Since $sfcStart
     $joined = ($sfc.Lines -join "`n")
     $problem = $false
     if ($joined -match 'did not find any integrity violations') {
@@ -27,6 +69,13 @@ function Invoke-SfcScan {
     } elseif ($joined -match 'could not perform the requested operation') {
         $outcome = 'SFC could not run the scan'
         $problem = $true
+    } elseif ($cbs.CannotRepair -gt 0) {
+        $outcome = "Damaged files found; $($cbs.CannotRepair) could not be repaired (from CBS.log)"
+        $problem = $true
+    } elseif ($cbs.Repaired -gt 0) {
+        $outcome = 'Damaged files found and repaired (from CBS.log)'
+    } elseif ($cbs.Verified) {
+        $outcome = 'No integrity violations (from CBS.log)'
     } elseif ($sfc.ExitCode -eq 0) {
         $outcome = 'Finished (details in CBS.log)'
     } else {
@@ -35,11 +84,11 @@ function Invoke-SfcScan {
     }
     Complete-RepairStage -Result $outcome
 
-    $cbsLog = "$env:SystemRoot\Logs\CBS\CBS.log"
-    if (Test-Path -LiteralPath $cbsLog) {
-        Write-LogOnly '[Info] Last 15 [SR] lines from CBS.log:'
-        Select-String -LiteralPath $cbsLog -Pattern '\[SR\]' -ErrorAction SilentlyContinue |
-            Select-Object -Last 15 | ForEach-Object { Write-LogOnly "  [CBS-SR] $($_.Line)" }
+    if ($cbs.Found) {
+        Write-LogOnly ('[Info] CBS.log [SR] lines from this scan: {0} repaired, {1} could not be repaired. Last 15:' -f $cbs.Repaired, $cbs.CannotRepair)
+        @($cbs.Lines) | Select-Object -Last 15 | ForEach-Object { Write-LogOnly "  [CBS-SR] $_" }
+    } else {
+        Write-LogOnly '[Info] No [SR] lines from this scan were found in CBS.log.'
     }
     return [PSCustomObject]@{ Outcome = $outcome; Problem = $problem }
 }

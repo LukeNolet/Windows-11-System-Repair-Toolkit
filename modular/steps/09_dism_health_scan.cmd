@@ -7,7 +7,7 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\09_dism_health_scan.cmd of the modular System Repair Toolkit v2.1.1.
+# Module steps\09_dism_health_scan.cmd of the modular System Repair Toolkit v2.2.0.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
@@ -36,6 +36,12 @@ function Invoke-HealthScan {
     }
 
     Write-Log "[WARN] ScanHealth result: $($scRes.ImageHealthState). A repair is recommended."
+    if ($scRes.ImageHealthState -eq 'NonRepairable') {
+        Write-Log '  [WARN] DISM reports that the component store cannot be repaired. RestoreHealth may still fail;'
+        Write-Log '         if it does, an in-place repair upgrade (keeps files and apps) is the next step.'
+    } elseif ($scRes.ImageHealthState -eq 'Unknown') {
+        Write-Log '  [INFO] The ScanHealth result text was not recognised; the full DISM output is in the session log.'
+    }
     $ok = Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Repair Windows now with DISM RestoreHealth and sfc /scannow?' -Details @(
         'DISM replaces damaged component store files; SFC then replaces damaged protected system files.',
         'This changes system files. It usually takes 15 to 60 minutes. Keep the PC plugged in.'

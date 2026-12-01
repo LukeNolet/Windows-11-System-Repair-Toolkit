@@ -7,7 +7,7 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\07_check_wsus_ncsi.cmd of the modular System Repair Toolkit v2.1.1.
+# Module steps\07_check_wsus_ncsi.cmd of the modular System Repair Toolkit v2.2.0.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
@@ -43,6 +43,8 @@ function Test-WsusAndInternet {
     Write-Log '[Check 9/11] Checking internet access to Microsoft (NCSI test endpoints)...'
     $ncsiOk      = $false
     $ncsiMatched = ''
+    # Invoke-WebRequest in Windows PowerShell 5.1 draws its own progress bar; keep it off the screen.
+    $ProgressPreference = 'SilentlyContinue'
     foreach ($ep in @(
         @{ Uri = 'http://www.msftconnecttest.com/connecttest.txt'; Expect = 'Microsoft Connect Test' },
         @{ Uri = 'http://www.msftncsi.com/ncsi.txt';               Expect = 'Microsoft NCSI' }

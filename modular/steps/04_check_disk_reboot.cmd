@@ -7,13 +7,13 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\04_check_disk_reboot.cmd of the modular System Repair Toolkit v2.1.1.
+# Module steps\04_check_disk_reboot.cmd of the modular System Repair Toolkit v2.2.0.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
 function Test-DiskAndReboot {
     Write-Log "[Check 4/11] Checking the NTFS dirty bit on $env:SystemDrive..."
-    $fsOut = & "$env:SystemRoot\System32\fsutil.exe" dirty query $env:SystemDrive 2>&1
+    $fsOut = & "$script:SysDir\fsutil.exe" dirty query $env:SystemDrive 2>&1
     Write-LogOnly "  [fsutil] $($fsOut -join ' ')"
     $vol      = Get-CimInstance -ClassName Win32_Volume -Filter "DriveLetter='$env:SystemDrive'" -ErrorAction SilentlyContinue
     $dirtyVal = Get-ToolkitSafeProperty $vol 'DirtyBitSet' $null
