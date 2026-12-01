@@ -3,14 +3,14 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Windows 10 and 11 System Repair Toolkit (Modular)
 :: File    : modular\windows11_repair.cmd
-:: Version : 2.2.0
+:: Version : 2.2.1
 :: Target  : Windows 10 and Windows 11, all builds (loads lib\*.cmd and steps\*.cmd)
 :: Runtime : PowerShell 7.x if installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Usage   : windows11_repair.cmd [switches] [script-to-wrap [args]]   (/? for help)
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Windows 10 and 11 System Repair Toolkit - Modular"
-set "TOOL_VERSION=2.2.0"
+set "TOOL_VERSION=2.2.1"
 set "TOOL_TITLE=Windows 10/11 System Repair Toolkit (Modular)"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to run DISM and SFC, read the servicing state,"
 set "TOOL_ADMIN_REASON2=and schedule a restart when you confirm one."
@@ -170,13 +170,17 @@ if not "%ERRORLEVEL%"=="1" (
   "Set-StrictMode -Version 2.0; $sp = $env:SCRIPT_PATH; if ([string]::IsNullOrWhiteSpace($sp) -or -not (Test-Path -LiteralPath $sp) -or $sp.IndexOf([char]34) -ge 0) { exit 1 }; $q = [char]34; $inner = $q + $sp + $q + $env:TK_FWD;" ^
   "if ($env:TOOLKIT_SKIP_WT_PROMPT -eq '1') { $inner += ' /NoWT' }; if (-not [string]::IsNullOrEmpty($env:TOOLKIT_POSITIONAL1)) { $inner += ' ' + $q + $env:TOOLKIT_POSITIONAL1 + $q + $env:TOOLKIT_POSITIONAL_REST };" ^
   "$cmdExe = Join-Path ([Environment]::SystemDirectory) 'cmd.exe';" ^
-  "try { Start-Process -FilePath $cmdExe -ArgumentList ('/d /c ' + $q + $inner + $q) -WorkingDirectory ([Environment]::SystemDirectory) -Verb RunAs -ErrorAction Stop } catch { exit 1 }"
-if not "%ERRORLEVEL%"=="0" (
+  "try { $p = Start-Process -FilePath $cmdExe -ArgumentList ('/d /c ' + $q + $inner + $q) -WorkingDirectory ([Environment]::SystemDirectory) -Verb RunAs -PassThru -ErrorAction Stop } catch { exit 1223 };" ^
+  "if ($null -eq $p) { exit 0 }; try { $null = $p.Handle; Write-Host '[INFO] Running in the elevated window. This window closes when it finishes.'; $p.WaitForExit(); $c = $p.ExitCode } catch { $c = 0 }; if ($null -eq $c -or [int]$c -eq 1223) { $c = 1 }; exit [int]$c"
+set "TK_ELEV_EXIT=%ERRORLEVEL%"
+if "%TK_ELEV_EXIT%"=="1223" (
     echo [ERROR] UAC elevation was cancelled, unavailable, or failed.
     pause
     exit /b 1
 )
-exit /b 0
+:: The elevated window's exit code (0 when it handed off to Windows Terminal; see README)
+if "%TK_ELEV_EXIT%"=="-1073741510" set "TK_ELEV_EXIT=1"
+exit /b %TK_ELEV_EXIT%
 
 :TK_ADMIN_OK
 :: 2. WINDOWS TERMINAL HANDOFF (keeps elevation; /NoWT or /NonInteractive skip it)
@@ -205,6 +209,7 @@ call :TOOL_ADAPTER
 if not exist "%PS_EXE%" set "PS_EXE=%PS5_EXE%"
 "%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -Command ^
   "if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Host ('[ERROR] PowerShell is running in ' + $ExecutionContext.SessionState.LanguageMode + ' mode (an AppLocker or Windows Defender Application Control policy). This tool needs FullLanguage mode; ask the administrator of this PC to allow it.') -ForegroundColor Red; exit 1 };" ^
+  "try { $tp = [System.IO.Path]::GetTempPath(); $old = [DateTime]::Now.AddDays(-1); foreach ($pat in @('tk_paused_*.tmp', 'tk_replay_*.txt', 'tk_proc_*.out', 'tk_proc_*.err')) { foreach ($f in [System.IO.Directory]::GetFiles($tp, $pat)) { if ([System.IO.File]::GetLastWriteTime($f) -lt $old) { try { [System.IO.File]::Delete($f) } catch {} } } } } catch {};" ^
   "$global:TOOLKIT_EXIT_CODE = $null; try { if (-not [string]::IsNullOrWhiteSpace($env:TOOL_TITLE)) { $Host.UI.RawUI.WindowTitle = $env:TOOL_TITLE } } catch {}; $p = $env:SCRIPT_PATH;" ^
   "$lines = [System.IO.File]::ReadAllLines($p, [System.Text.Encoding]::ASCII); $m = '#' + '===PS1_START==='; $idx = [Array]::IndexOf($lines, $m);" ^
   "if ($idx -lt 0) { [Console]::Error.WriteLine('[ERROR] Embedded payload marker not found.'); exit 1 }; $code = ($lines[($idx + 1)..($lines.Length - 1)] -join [Environment]::NewLine);" ^

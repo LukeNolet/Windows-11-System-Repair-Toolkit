@@ -2,7 +2,7 @@
 
 ![OS](https://img.shields.io/badge/OS-Windows%2010%20%7C%20Windows%2011-0078D4?logo=windows)
 ![PowerShell](https://img.shields.io/badge/PowerShell-5.1%20%7C%207-5391FE?logo=powershell)
-![Release](https://img.shields.io/badge/Release-v2.2.0-blue)
+![Release](https://img.shields.io/badge/Release-v2.2.1-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
 Repair scripts for Windows 10 and Windows 11 that check the PC first, then run
@@ -19,7 +19,7 @@ the system runs until you type a confirmation word such as `REPAIR`.
   still working during long DISM and SFC phases.
 - Writes a session log and ends with a summary and a clear exit code.
 
-Current version: **2.2.0** ([CHANGELOG.md](CHANGELOG.md)). License: [MIT](LICENSE).
+Current version: **2.2.1** ([CHANGELOG.md](CHANGELOG.md)). License: [MIT](LICENSE).
 
 ## Which file to run
 
@@ -280,6 +280,14 @@ script is returned.
 | `3` | DISM failed. The notice explains the error code and the next steps. |
 | `4` | SFC found damaged files it could not repair |
 
+When the script was started without Administrator rights and you accept the UAC prompt,
+the first window waits for the elevated window and ends with the same exit code (Ctrl+C in
+the elevated window gives `1`). If the elevated window hands the run to Windows Terminal,
+that code cannot be read and the first window ends with `0`; add `/NoWT` when a script or
+scheduled task needs the real code. Each run also deletes the toolkit's own temporary files
+in `%TEMP%` (`tk_paused_*`, `tk_replay_*`, `tk_proc_*`) that are more than a day old, which
+Ctrl+C followed by "Terminate batch job (Y/N)? Y" can leave behind.
+
 Ctrl+C stops the run at once. The window and the session log then say which step was
 interrupted, the summary is printed, and the launcher reports exit code 1 (Windows ends
 PowerShell with 0xC000013A, `STATUS_CONTROL_C_EXIT`). If DISM or SFC was running, wait until
@@ -296,8 +304,10 @@ PowerShell with 0xC000013A, `STATUS_CONTROL_C_EXIT`). If DISM or SFC was running
 
 SFC prints its result in the display language of Windows. The script matches the English
 messages first. On other languages it reads the result from the `[SR]` lines that SFC wrote to
-`CBS.log` during the scan (`Verify complete`, `Repairing corrupted file`, `Cannot repair member
-file`), which are always in English.
+`CBS.log` during the scan (`Verify complete`, `Repairing corrupted file`, `Repaired file`,
+`Cannot repair member file`, `Could not reproject corrupted file`), which are always in English.
+SFC logs a damaged file more than once, so each file is counted once, by its name; the
+counts ("N repaired, N could not be repaired") are in the session log.
 
 The script writes its logs next to itself, or to `%SystemRoot%\Logs` when that folder is
 not safe.

@@ -175,6 +175,13 @@ try {
     Add-Content -LiteralPath $cbsSample -Encoding ASCII -Value "$new, Info                  CSI    0000000b [SR] Cannot repair member file [l:7]`"url.dll`""
     $cbs = Get-SfcCbsSummary -Since $since -Path $cbsSample
     Assert-That ($cbs.CannotRepair -eq 1) 'CBS.log: Cannot repair member file counted'
+    Add-Content -LiteralPath $cbsSample -Encoding ASCII -Value @(
+        "$new, Info                  CSI    0000000c [SR] Cannot repair member file [l:7]`"url.dll`" (repair pass)",
+        "$new, Info                  CSI    0000000d [SR] Repaired file \SystemRoot\System32\[ml:7]`"dao.dll`" by copying from backup",
+        "$new, Info                  CSI    0000000e [SR] Could not reproject corrupted file \??\C:\Windows\System32\[ml:7]`"ole.dll`"; source file in store is also corrupted"
+    )
+    $cbs = Get-SfcCbsSummary -Since $since -Path $cbsSample
+    Assert-That ($cbs.CannotRepair -eq 2 -and $cbs.Repaired -eq 1) "CBS.log: each file counted once, reproject failure counted (repaired $($cbs.Repaired), cannot repair $($cbs.CannotRepair))"
     $cbs = Get-SfcCbsSummary -Since $since -Path (Join-Path $work 'missing.log')
     Assert-That (-not $cbs.Found -and $cbs.CannotRepair -eq 0) 'CBS.log missing: empty result, no error'
 

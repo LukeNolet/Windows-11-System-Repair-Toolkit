@@ -7,7 +7,7 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\11_sfc_finalize.cmd of the modular System Repair Toolkit v2.2.0.
+# Module steps\11_sfc_finalize.cmd of the modular System Repair Toolkit v2.2.1.
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
@@ -43,11 +43,19 @@ function Get-SfcCbsSummary {
     }
     $r.Found = ($lines.Count -gt 0)
     $r.Lines = [string[]]$lines.ToArray()
+    # SFC logs one file several times (detection pass, repair pass), so files are
+    # counted once each, by the quoted file name when the line has one.
+    $repairedSet = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    $failedSet   = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
     foreach ($ln in $lines) {
+        $key = $ln.Substring($ln.IndexOf('[SR]'))
+        if ($key -match '"([^"]+)"') { $key = $Matches[1] }
         if ($ln -match '\[SR\] Verify complete') { $r.Verified = $true }
-        if ($ln -match '\[SR\] Cannot repair member file') { $r.CannotRepair++ }
-        elseif ($ln -match '\[SR\] (Repairing corrupted file|Repaired file)') { $r.Repaired++ }
+        if ($ln -match '\[SR\] (Cannot repair member file|Could not reproject corrupted file)') { [void]$failedSet.Add($key) }
+        elseif ($ln -match '\[SR\] (Repairing corrupted file|Repaired file)') { [void]$repairedSet.Add($key) }
     }
+    $r.CannotRepair = $failedSet.Count
+    $r.Repaired = @($repairedSet | Where-Object { -not $failedSet.Contains($_) }).Count
     return [PSCustomObject]$r
 }
 
