@@ -395,8 +395,7 @@ servicing branch through an enablement package (18362/18363, 19041 to 19045, 226
   `tools/check-shared-drift.mjs` compares shared files with Powershell-sub-components-, and
   `tools/build-guide.mjs` builds the PDF guide.
 - The web workbench (`server.ts`, `src/`) and the PDF guide in `docs/` describe the scripts.
-  [GEMINI.md](GEMINI.md) tells an AI assistant how to regenerate them without drifting from
-  the scripts.
+  They must be regenerated from the scripts, never edited by hand.
 
 ## Web workbench
 
