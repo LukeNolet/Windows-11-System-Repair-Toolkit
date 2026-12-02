@@ -5,6 +5,7 @@
     "windows_repair_compat.cmd",
     "modular/windows11_repair.cmd"
   ],
+  "functionPrefix": "Rt",
   "versionFiles": ["CHANGELOG.md", "package.json"],
   "ignore": ["node_modules/", "dist/"]
 }

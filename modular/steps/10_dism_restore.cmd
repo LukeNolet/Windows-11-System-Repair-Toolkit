@@ -7,21 +7,21 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\10_dism_restore.cmd of the modular System Repair Toolkit v2.2.1.
-# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
-# scripts/verify_toolkit.mjs fails the build if they drift apart.
+# Module steps\10_dism_restore.cmd of the modular System Repair Toolkit.
+# Source of truth: node scripts/sync-modules.mjs copies the code below into
+# windows11_repair.cmd and windows_repair_compat.cmd between "# >>> MODULE" markers.
 
-function Invoke-RestoreHealth {
+function Invoke-RtRestoreHealth {
     param(
         [bool]$UseLocalMedia,
         [string]$DismSourceArg
     )
-    Wait-SkippableSeconds -Seconds 10 -NextStepLabel 'DISM RestoreHealth'
+    Wait-RtSkippableSeconds -Seconds 10 -NextStepLabel 'DISM RestoreHealth'
     $rhMode = if ($UseLocalMedia) { 'local media' } else { 'Windows Update' }
-    Start-RepairStage -Index 6 -Name "DISM RestoreHealth ($rhMode)"
-    Write-Log '  RestoreHealth can stay on one percentage for several minutes. The live status line and the window title show it is still working.'
+    Start-RtStage -Index 6 -Name "DISM RestoreHealth ($rhMode)"
+    Write-RtLog '  RestoreHealth can stay on one percentage for several minutes. The live status line and the window title show it is still working.'
     $srcArgs = if ($UseLocalMedia) { "$DismSourceArg /LimitAccess" } else { '' }
-    $rhRes = Invoke-DismImageOp -Operation 'RestoreHealth' -SourceArgs $srcArgs
+    $rhRes = Invoke-RtDismImageOp -Operation 'RestoreHealth' -SourceArgs $srcArgs
     $rhNote = if ($rhRes.RestartNeeded) { 'Repaired; restart needed' } else { 'Repaired' }
-    Complete-RepairStage -Result $rhNote
+    Complete-RtStage -Result $rhNote
 }

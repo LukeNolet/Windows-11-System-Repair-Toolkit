@@ -7,40 +7,40 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\07_check_wsus_ncsi.cmd of the modular System Repair Toolkit v2.2.1.
-# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
-# scripts/verify_toolkit.mjs fails the build if they drift apart.
+# Module steps\07_check_wsus_ncsi.cmd of the modular System Repair Toolkit.
+# Source of truth: node scripts/sync-modules.mjs copies the code below into
+# windows11_repair.cmd and windows_repair_compat.cmd between "# >>> MODULE" markers.
 
-function Test-WsusAndInternet {
+function Test-RtWsusAndInternet {
     param([bool]$UseLocalMedia)
     $osLabel = $script:OsFamily
     if ($UseLocalMedia) {
-        Write-Log '[Check 8/11] [SKIP] Local media in use; WSUS policy does not apply.'
-        Write-Log '[Check 9/11] [SKIP] Local media in use; internet check not needed.'
+        Write-RtLog '[Check 8/11] [SKIP] Local media in use; WSUS policy does not apply.'
+        Write-RtLog '[Check 9/11] [SKIP] Local media in use; internet check not needed.'
         return
     }
 
-    Write-Log '[Check 8/11] Checking WSUS policy (UseWUServer and RepairContentServerSource)...'
+    Write-RtLog '[Check 8/11] Checking WSUS policy (UseWUServer and RepairContentServerSource)...'
     $au    = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'UseWUServer' -ErrorAction SilentlyContinue
     $srv   = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Servicing' -Name 'RepairContentServerSource' -ErrorAction SilentlyContinue
     $useWu = Get-ToolkitSafeProperty $au 'UseWUServer' 0
     $rcss  = Get-ToolkitSafeProperty $srv 'RepairContentServerSource' 0
     if ($useWu -eq 1 -and $rcss -eq 2) {
-        Write-Log '  [PASS] WSUS is configured, and RepairContentServerSource=2 lets DISM download repair content from Windows Update.'
+        Write-RtLog '  [PASS] WSUS is configured, and RepairContentServerSource=2 lets DISM download repair content from Windows Update.'
     } elseif ($useWu -eq 1) {
-        Write-Log '  [WARN] WSUS is configured (UseWUServer=1) without RepairContentServerSource=2. DISM may fail with 0x800F081F or 0x800F0954.'
-        $ans = Read-TimedYesNo -Prompt 'Try the Windows Update repair anyway?' -Label 'WSUS policy' -TimeoutSeconds 90 -Default 'N'
+        Write-RtLog '  [WARN] WSUS is configured (UseWUServer=1) without RepairContentServerSource=2. DISM may fail with 0x800F081F or 0x800F0954.'
+        $ans = Read-RtTimedYesNo -Prompt 'Try the Windows Update repair anyway?' -Label 'WSUS policy' -TimeoutSeconds 90 -Default 'N'
         if ($ans -ne 'Y') {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 '[STOPPED] WSUS policy would likely block the repair download.',
                 "Attach matching $osLabel media and run again, or enable the Group Policy 'Specify settings for optional component installation and component repair'."
             )
         }
     } else {
-        Write-Log '  [PASS] No WSUS redirect.'
+        Write-RtLog '  [PASS] No WSUS redirect.'
     }
 
-    Write-Log '[Check 9/11] Checking internet access to Microsoft (NCSI test endpoints)...'
+    Write-RtLog '[Check 9/11] Checking internet access to Microsoft (NCSI test endpoints)...'
     $ncsiOk      = $false
     $ncsiMatched = ''
     # Invoke-WebRequest in Windows PowerShell 5.1 draws its own progress bar; keep it off the screen.
@@ -59,13 +59,13 @@ function Test-WsusAndInternet {
         } catch {}
     }
     if ($ncsiOk) {
-        Write-Log "  [PASS] Reached $ncsiMatched."
+        Write-RtLog "  [PASS] Reached $ncsiMatched."
         return
     }
-    Write-Log '  [WARN] Could not reach the Microsoft test endpoints (offline, proxy, or captive portal).'
-    $ans = Read-TimedYesNo -Prompt 'Continue without confirmed internet access?' -Label 'Internet access' -TimeoutSeconds 90 -Default 'N'
+    Write-RtLog '  [WARN] Could not reach the Microsoft test endpoints (offline, proxy, or captive portal).'
+    $ans = Read-RtTimedYesNo -Prompt 'Continue without confirmed internet access?' -Label 'Internet access' -TimeoutSeconds 90 -Default 'N'
     if ($ans -ne 'Y') {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             '[STOPPED] No confirmed connection to Microsoft.',
             "Check internet, proxy and firewall access, or attach matching $osLabel media and run again."
         )

@@ -7,17 +7,17 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module lib\dism_errors.cmd of the modular System Repair Toolkit v2.2.1.
-# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
-# scripts/verify_toolkit.mjs fails the build if they drift apart.
+# Module lib\dism_errors.cmd of the modular System Repair Toolkit.
+# Source of truth: node scripts/sync-modules.mjs copies the code below into
+# windows11_repair.cmd and windows_repair_compat.cmd between "# >>> MODULE" markers.
 
-function Invoke-DismFailure {
+function Invoke-RtDismFailure {
     param([Parameter(Mandatory)][int]$Code)
     $hex = '0x{0:x8}' -f $Code
-    Write-Log "[ERROR] DISM failed with exit code $Code ($hex). The last 20 lines of dism.log are copied to the session log."
+    Write-RtLog "[ERROR] DISM failed with exit code $Code ($hex). The last 20 lines of dism.log are copied to the session log."
     $dismLog = "$env:SystemRoot\Logs\DISM\dism.log"
     if (Test-Path -LiteralPath $dismLog) {
-        Get-Content -LiteralPath $dismLog -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object { Write-LogOnly "  [dism.log] $_" }
+        Get-Content -LiteralPath $dismLog -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object { Write-RtLogOnly "  [dism.log] $_" }
     }
     $osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
     $recStep = if ($script:OsBuildInt -ge 22621) {
@@ -56,7 +56,7 @@ function Invoke-DismFailure {
     $logs = "Logs: $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log"
     if ($map.ContainsKey($hex)) {
         $info = $map[$hex]
-        Show-RepairNotice -ExitCode 3 -Lines @(
+        Show-RtNotice -ExitCode 3 -Lines @(
             "[ERROR] DISM failed: $($info[0]) (exit code $Code).",
             "Cause      : $($info[1])",
             "Next step 1: $($info[2])",
@@ -64,7 +64,7 @@ function Invoke-DismFailure {
             $logs
         )
     }
-    Show-RepairNotice -ExitCode 3 -Lines @(
+    Show-RtNotice -ExitCode 3 -Lines @(
         "[ERROR] DISM failed with exit code $Code ($hex).",
         'Cause      : This code is not in the built-in list.',
         'Next step 1: Read the end of dism.log and CBS.log for the failing component.',

@@ -3,14 +3,14 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Windows 11 System Repair Toolkit (Main, 25H2 and newer)
 :: File    : windows11_repair.cmd
-:: Version : 2.2.1
+:: Version : 2.3.0
 :: Target  : Windows 11 25H2 and newer (Build 26200+); hands off to windows_repair_compat.cmd on older builds
 :: Runtime : PowerShell 7.x if installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Usage   : windows11_repair.cmd [switches] [script-to-wrap [args]]   (/? for help)
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Windows 11 System Repair Toolkit - Main, 25H2 and newer"
-set "TOOL_VERSION=2.2.1"
+set "TOOL_VERSION=2.3.0"
 set "TOOL_TITLE=Windows 11 System Repair Toolkit (25H2+)"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to run DISM and SFC, read the servicing state,"
 set "TOOL_ADMIN_REASON2=and schedule a restart when you confirm one."
@@ -136,6 +136,16 @@ if not exist "%PS5_EXE%" (
     exit /b 1
 )
 
+:: 0. FIND WINDOWS TERMINAL ONCE (the elevation below and the handoff after it both use it;
+:: /NoWT and /NonInteractive never look for it)
+set "TK_WT_EXE="
+if "%TOOLKIT_SKIP_WT_PROMPT%"=="1" goto TK_WT_FOUND
+if "%TOOLKIT_NONINTERACTIVE%"=="1" goto TK_WT_FOUND
+if exist "%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe" set "TK_WT_EXE=%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe"
+if not defined TK_WT_EXE if exist "%PF64%\Windows Terminal\wt.exe" set "TK_WT_EXE=%PF64%\Windows Terminal\wt.exe"
+if not defined TK_WT_EXE if exist "%LOCALAPPDATA%\Programs\Windows Terminal\wt.exe" set "TK_WT_EXE=%LOCALAPPDATA%\Programs\Windows Terminal\wt.exe"
+:TK_WT_FOUND
+
 :: 1. ADMINISTRATOR CHECK (fltmc, then High / System integrity SID)
 set "IS_ADMIN=0"
 "%SYS_DIR%\fltmc.exe" >nul 2>&1
@@ -169,7 +179,12 @@ if not "%ERRORLEVEL%"=="1" (
 "%PS5_EXE%" -NoProfile -ExecutionPolicy Bypass -Command ^
   "Set-StrictMode -Version 2.0; $sp = $env:SCRIPT_PATH; if ([string]::IsNullOrWhiteSpace($sp) -or -not (Test-Path -LiteralPath $sp) -or $sp.IndexOf([char]34) -ge 0) { exit 1 }; $q = [char]34; $inner = $q + $sp + $q + $env:TK_FWD;" ^
   "if ($env:TOOLKIT_SKIP_WT_PROMPT -eq '1') { $inner += ' /NoWT' }; if (-not [string]::IsNullOrEmpty($env:TOOLKIT_POSITIONAL1)) { $inner += ' ' + $q + $env:TOOLKIT_POSITIONAL1 + $q + $env:TOOLKIT_POSITIONAL_REST };" ^
-  "$cmdExe = Join-Path ([Environment]::SystemDirectory) 'cmd.exe';" ^
+  "$cmdExe = Join-Path ([Environment]::SystemDirectory) 'cmd.exe'; $wt = [string]$env:TK_WT_EXE;" ^
+  "if ($wt.Length -gt 0) { try { $tt = [string]$env:TOOL_TITLE; if ([string]::IsNullOrWhiteSpace($tt)) { $tt = 'Toolkit' }; $rest = [string]$env:TK_FWD + ' ' + [string]$env:TOOLKIT_POSITIONAL1 + [string]$env:TOOLKIT_POSITIONAL_REST;" ^
+  "$same = @([Security.Principal.WindowsIdentity]::GetCurrent().Groups | Where-Object { $_.Value -eq 'S-1-5-32-544' }).Count -gt 0;" ^
+  "if ($same -and $sp -notmatch '[;\x5E&|<>\x25!\x22]' -and $rest -notmatch '[;\x5E&|<>\x25!]' -and $tt -notmatch '[;\x22]') { $a = ' /NoWT' + $env:TK_FWD; if (-not [string]::IsNullOrEmpty($env:TOOLKIT_POSITIONAL1)) { $a += ' ' + $q + $env:TOOLKIT_POSITIONAL1 + $q + $env:TOOLKIT_POSITIONAL_REST };" ^
+  "$argStr = '-w new new-tab --title ' + $q + $tt + $q + ' -- ' + $q + $cmdExe + $q + ' /d /c call ' + $q + $sp + $q + $a;" ^
+  "Start-Process -FilePath $wt -ArgumentList $argStr -WorkingDirectory ([Environment]::SystemDirectory) -Verb RunAs -ErrorAction Stop; Write-Host '[INFO] Opened an elevated Windows Terminal window. This window can be closed.'; exit 0 } } catch { $w = $_.Exception; if (($w -is [System.ComponentModel.Win32Exception]) -and $w.NativeErrorCode -eq 1223) { exit 1223 } } };" ^
   "try { $p = Start-Process -FilePath $cmdExe -ArgumentList ('/d /c ' + $q + $inner + $q) -WorkingDirectory ([Environment]::SystemDirectory) -Verb RunAs -PassThru -ErrorAction Stop } catch { exit 1223 };" ^
   "if ($null -eq $p) { exit 0 }; try { $null = $p.Handle; Write-Host '[INFO] Running in the elevated window. This window closes when it finishes.'; $p.WaitForExit(); $c = $p.ExitCode } catch { $c = 0 }; if ($null -eq $c -or [int]$c -eq 1223) { $c = 1 }; exit [int]$c"
 set "TK_ELEV_EXIT=%ERRORLEVEL%"
@@ -187,10 +202,6 @@ exit /b %TK_ELEV_EXIT%
 if defined WT_SESSION goto TK_WT_DONE
 if "%TOOLKIT_SKIP_WT_PROMPT%"=="1" goto TK_WT_DONE
 if "%TOOLKIT_NONINTERACTIVE%"=="1" goto TK_WT_DONE
-set "TK_WT_EXE="
-if exist "%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe" set "TK_WT_EXE=%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe"
-if not defined TK_WT_EXE if exist "%PF64%\Windows Terminal\wt.exe" set "TK_WT_EXE=%PF64%\Windows Terminal\wt.exe"
-if not defined TK_WT_EXE if exist "%LOCALAPPDATA%\Programs\Windows Terminal\wt.exe" set "TK_WT_EXE=%LOCALAPPDATA%\Programs\Windows Terminal\wt.exe"
 if not defined TK_WT_EXE goto TK_WT_DONE
 :: Always System32\cmd.exe inside 64-bit wt.exe, '--' separator, refuse wt/cmd metacharacters
 "%PS5_EXE%" -NoProfile -ExecutionPolicy Bypass -Command ^
@@ -741,10 +752,12 @@ function Exit-ToolkitSessionGuards {
 # >>> COMPONENT modular/lib/components/Toolkit-Activity.ps1
 # ============================================================================
 # Component : Toolkit-Activity
-# Version   : 1.0.3
+# Version   : 1.1.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: optional console/Toolkit-SessionGuards.ps1 (Set-ToolkitTaskbarProgress,
-#             used for the Windows Terminal tab/taskbar indicator when loaded)
+#             used for the Windows Terminal tab/taskbar indicator when loaded);
+#             optional logging/Toolkit-Log.ps1 (1.1.0: every step is also written to
+#             the run log through Write-ToolkitTrace, never on screen)
 # Purpose   : Show that a tool is running and how far it has got WITHOUT
 #             Write-Progress. Write-Progress draws a block at the top of the
 #             window that does not survive the no-scroll alternate buffer,
@@ -983,6 +996,9 @@ function Set-ToolkitActivityStep {
     }
     Write-Host ''
     Write-Host ($head + $Label) -ForegroundColor Cyan
+    if (Test-Path -LiteralPath 'Function:\Write-ToolkitTrace') {
+        Write-ToolkitTrace 'STEP' ('step ' + $Step + '/' + $st.Total + ': ' + $Label)
+    }
     Update-ToolkitActivityTaskbar
 }
 
@@ -1706,7 +1722,7 @@ function Test-ToolkitFreeMemory {
 # >>> COMPONENT modular/lib/components/Toolkit-SafeHelpers.ps1
 # ============================================================================
 # Component : Toolkit-SafeHelpers
-# Version   : 1.1.0
+# Version   : 1.2.0
 # Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
 # Depends on: nothing
 # Purpose   : Small StrictMode-safe building blocks used by every tool.
@@ -1721,6 +1737,9 @@ function Test-ToolkitFreeMemory {
 #               Get-ToolkitRegValue         - read one registry value or a default
 #               Get-ToolkitRegistryItem     - all values of a key, 64-bit view (1.1.0)
 #               Test-ToolkitRegistryKey     - key exists, 64-bit view (1.1.0)
+#             1.2.0: Invoke-ToolkitNativeCommand writes the command line, exit code,
+#             duration and output size to the run log (Write-ToolkitTrace from
+#             Toolkit-Log, when that component is present; nothing is shown on screen).
 #             1.1.0: a 32-bit PowerShell on 64-bit Windows sees HKLM\SOFTWARE
 #             through WOW6432Node, where CurrentVersion lacks values such as
 #             UBR and InstallDate and the servicing keys do not exist. The two
@@ -1769,6 +1788,7 @@ function Invoke-ToolkitNativeCommand {
     $prevEap = $ErrorActionPreference
     $lines = New-Object System.Collections.Generic.List[string]
     $code = -1
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
     try {
         $ErrorActionPreference = 'Continue'
         $rawOut = @(& $FilePath @Arguments 2>&1)
@@ -1783,6 +1803,9 @@ function Invoke-ToolkitNativeCommand {
         if ($code -eq 0 -or $code -eq -1) { $code = 1 }
     } finally {
         $ErrorActionPreference = $prevEap
+    }
+    if (Test-Path -LiteralPath 'Function:\Write-ToolkitTrace') {
+        Write-ToolkitTrace 'CMD' ($FilePath + ' ' + ($Arguments -join ' ') + ' => exit ' + $code + ', ' + $lines.Count + ' line(s), ' + [int]$sw.Elapsed.TotalMilliseconds + ' ms')
     }
     return [PSCustomObject]@{
         ExitCode = $code
@@ -2363,24 +2386,570 @@ function Get-ToolkitBitLockerState {
 }
 # <<< COMPONENT modular/lib/components/Toolkit-BitLockerStatus.ps1
 
+# >>> COMPONENT modular/lib/components/Toolkit-Log.ps1
+# ============================================================================
+# Component : Toolkit-Log
+# Version   : 1.1.0
+# Requires  : Windows PowerShell 5.1 or PowerShell 7.x, Set-StrictMode 2.0 safe
+# Depends on: nothing
+# Purpose   : Very verbose run log kept in a folder next to the script, never shown
+#             in the terminal. Opt-out with $env:TOOLKIT_NO_LOG = '1' (/NoLog).
+#             Folder: <PreferredDir>\logs (the script's own folder) and nowhere else;
+#             when it cannot be written, logging is off and one warning line says so.
+#             Per run: <Prefix>_Debug_<computer>_<time>.log (every trace line) and
+#             <Prefix>_Transcript_<computer>_<time>.log (what the terminal showed).
+#             The newest 20 runs per prefix are kept, older ones are deleted.
+#               Initialize-ToolkitLog   - create the log, write the environment
+#                                         snapshot, start the transcript, return the path
+#               Write-ToolkitLog        - console line (Write-Host, colored) + log line
+#               Write-ToolkitDebugOnly  - log line only (kept for older callers)
+#               Write-ToolkitTrace      - log line only, with a category and the time
+#                                         since the run started: Write-ToolkitTrace 'REG' '...'
+#               Write-ToolkitError      - log an error record in full (type, message,
+#                                         inner exceptions, script stack); log only
+#               Get-ToolkitLogPath      - the current debug log path ('' when logging is off)
+#               Stop-ToolkitLog         - footer with exit code and duration + Stop-Transcript
+#             Call Stop-ToolkitLog BEFORE Exit-ToolkitAltBuffer so the replayed
+#             output is not written to the transcript a second time.
+# Source    : Write-ToolkitLog.ps1 from the Audit Mode / Sysprep repo, v3.1.0.
+#             1.0.1: Start-Transcript uses -LiteralPath (a folder name with [ or ] is
+#             read as a wildcard with -Path).
+#             1.1.0: script-folder-only logging, environment snapshot, Write-ToolkitTrace,
+#             Write-ToolkitError, rotation. The %PUBLIC% and %TEMP% fallbacks are gone.
+# ============================================================================
+Set-StrictMode -Version 2.0
+
+$script:ToolkitLogPath        = ''
+$script:ToolkitTranscriptPath = ''
+$script:ToolkitTranscriptOn   = $false
+$script:ToolkitLogStartUtc    = [DateTime]::UtcNow
+$script:ToolkitUtf8NoBom      = New-Object System.Text.UTF8Encoding($false)
+$script:ToolkitLogKeepRuns    = 20
+
+function Add-ToolkitLogLine {
+    param([string]$Level, [string]$Message)
+    if ([string]::IsNullOrWhiteSpace($script:ToolkitLogPath)) { return }
+    try {
+        $ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss.fff')
+        $line = '[' + $ts + '] '
+        if (-not [string]::IsNullOrEmpty($Level)) { $line += '[' + $Level + '] ' }
+        [System.IO.File]::AppendAllText($script:ToolkitLogPath, ($line + $Message + [Environment]::NewLine), $script:ToolkitUtf8NoBom)
+    } catch {}
+}
+
+function Remove-ToolkitOldLogs {
+    # Runs before the new log exists: keep one fewer so the total after this run is the limit.
+    param([string]$Dir, [string]$Prefix)
+    try {
+        foreach ($kind in @('_Debug_', '_Transcript_')) {
+            $files = @(Get-ChildItem -LiteralPath $Dir -Filter ($Prefix + $kind + '*.log') -File -ErrorAction Stop | Sort-Object LastWriteTime -Descending)
+            if ($files.Count -gt ($script:ToolkitLogKeepRuns - 1)) {
+                foreach ($f in @($files | Select-Object -Skip ($script:ToolkitLogKeepRuns - 1))) {
+                    try { [System.IO.File]::Delete($f.FullName) } catch {}
+                }
+            }
+        }
+    } catch {}
+}
+
+function Write-ToolkitEnvironmentSnapshot {
+    # Everything a support engineer asks for first, written once at the start of the log.
+    # Every read is guarded: a failing read becomes a line, never an error.
+    $snap = {
+        param([string]$Name, [scriptblock]$Read)
+        $v = ''
+        try { $v = [string](& $Read) } catch { $v = '(unavailable: ' + $_.Exception.Message + ')' }
+        Add-ToolkitLogLine 'ENV' ($Name.PadRight(16) + ': ' + $v)
+    }
+    & $snap 'Tool' { $env:TOOL_NAME + ' ' + $env:TOOL_VERSION + ' (' + $env:TOOLKIT_LAUNCHER_VERSION + ')' }
+    & $snap 'Script' { $env:SCRIPT_PATH }
+    & $snap 'Arguments' { $env:TK_FWD + ' ' + $env:TOOLKIT_TOOL_ARGS }
+    & $snap 'Process' { 'PID ' + $PID + ' | ' + [Diagnostics.Process]::GetCurrentProcess().ProcessName + ' | 64BitProcess=' + [Environment]::Is64BitProcess + ' | 64BitOS=' + [Environment]::Is64BitOperatingSystem }
+    & $snap 'PowerShell' { $PSVersionTable.PSVersion.ToString() + ' (' + $PSVersionTable.PSEdition + ') CLR ' + [Environment]::Version }
+    & $snap 'Language mode' { $ExecutionContext.SessionState.LanguageMode }
+    & $snap 'Execution policy' { (Get-ExecutionPolicy -List | ForEach-Object { [string]$_.Scope + '=' + [string]$_.ExecutionPolicy }) -join ', ' }
+    & $snap 'Culture' { [Globalization.CultureInfo]::CurrentCulture.Name + ' | UI ' + [Globalization.CultureInfo]::CurrentUICulture.Name + ' | OEM CP ' + [Console]::OutputEncoding.CodePage }
+    & $snap 'User' { $env:USERDOMAIN + '\' + $env:USERNAME + ' | SID ' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value }
+    & $snap 'Elevated' { (New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+    & $snap 'Console' { 'WT_SESSION=' + $(if ($env:WT_SESSION) { 'yes' } else { 'no' }) + ' | input redirected=' + [Console]::IsInputRedirected + ' | output redirected=' + [Console]::IsOutputRedirected + ' | window ' + $Host.UI.RawUI.WindowSize.Width + 'x' + $Host.UI.RawUI.WindowSize.Height }
+    & $snap 'Windows' {
+        $k = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction Stop
+        [string]$k.ProductName + ' ' + [string]$k.DisplayVersion + ' build ' + [string]$k.CurrentBuildNumber + '.' + [string]$k.UBR + ' (' + [string]$k.EditionID + ', ' + [string]$k.InstallationType + ')'
+    }
+    & $snap 'Memory' {
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        'free ' + [math]::Round($os.FreePhysicalMemory / 1024) + ' MB of ' + [math]::Round($os.TotalVisibleMemorySize / 1024) + ' MB | last boot ' + $os.LastBootUpTime
+    }
+    & $snap 'System drive' {
+        $d = New-Object System.IO.DriveInfo($env:SystemDrive)
+        $env:SystemDrive + ' free ' + [math]::Round($d.AvailableFreeSpace / 1GB, 1) + ' GB of ' + [math]::Round($d.TotalSize / 1GB, 1) + ' GB (' + $d.DriveFormat + ')'
+    }
+    & $snap 'Log folder' { Split-Path -Parent $script:ToolkitLogPath }
+    & $snap 'Environment' {
+        (Get-ChildItem Env: | Where-Object { $_.Name -like 'TOOLKIT_*' -or $_.Name -like 'TOOL_*' -or $_.Name -in @('SCRIPT_DIR', 'PS5_EXE', 'PROCESSOR_ARCHITECTURE', 'PROCESSOR_ARCHITEW6432') } | Sort-Object Name | ForEach-Object { $_.Name + '=' + $_.Value }) -join ' | '
+    }
+    & $snap 'Modules' { (Get-Module | ForEach-Object { $_.Name + ' ' + $_.Version }) -join ', ' }
+}
+
+function Initialize-ToolkitLog {
+    param(
+        [Parameter(Mandatory = $false)]
+        [string]$PreferredDir = '',
+        [Parameter(Mandatory = $false)]
+        [string]$Prefix = 'Toolkit',
+        [Parameter(Mandatory = $false)]
+        [string]$FallbackFolderName = ''
+    )
+    # $FallbackFolderName is accepted so existing callers keep working; it is no longer used.
+    $script:ToolkitLogStartUtc = [DateTime]::UtcNow
+    if ($env:TOOLKIT_NO_LOG -eq '1') {
+        $script:ToolkitLogPath = ''
+        return ''
+    }
+    if ([string]::IsNullOrWhiteSpace($PreferredDir)) { $PreferredDir = [string]$env:SCRIPT_DIR }
+    if ([string]::IsNullOrWhiteSpace($PreferredDir)) { $PreferredDir = (Get-Location).Path }
+
+    $logDir = Join-Path $PreferredDir 'logs'
+    try {
+        if (-not (Test-Path -LiteralPath $logDir)) {
+            [void][System.IO.Directory]::CreateDirectory($logDir)
+        }
+        $probe = Join-Path $logDir ('.write_test_' + [Guid]::NewGuid().ToString('N'))
+        [System.IO.File]::WriteAllText($probe, 'ok', $script:ToolkitUtf8NoBom)
+        Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+    } catch {
+        $script:ToolkitLogPath = ''
+        Write-Host ('[WARN] Logging is off: the folder ' + $logDir + ' cannot be written (' + $_.Exception.Message + '). Copy the script to a writable folder to keep a log.') -ForegroundColor Yellow
+        return ''
+    }
+
+    $stamp = (Get-Date).ToString('yyyyMMdd_HHmmss')
+    $comp  = if ([string]::IsNullOrWhiteSpace($env:COMPUTERNAME)) { 'LOCALHOST' } else { $env:COMPUTERNAME }
+    Remove-ToolkitOldLogs -Dir $logDir -Prefix $Prefix
+    $script:ToolkitLogPath        = Join-Path $logDir ($Prefix + '_Debug_' + $comp + '_' + $stamp + '.log')
+    $script:ToolkitTranscriptPath = Join-Path $logDir ($Prefix + '_Transcript_' + $comp + '_' + $stamp + '.log')
+
+    $header = @(
+        '============================================================================',
+        ('Session Start : ' + (Get-Date).ToString('yyyy-MM-dd HH:mm:ss zzz')),
+        ('Computer      : ' + $comp),
+        ('Debug log     : very verbose, written here only, never shown in the terminal'),
+        '============================================================================'
+    )
+    try {
+        [System.IO.File]::WriteAllLines($script:ToolkitLogPath, $header, $script:ToolkitUtf8NoBom)
+    } catch {
+        $script:ToolkitLogPath = ''
+        return ''
+    }
+    Write-ToolkitEnvironmentSnapshot
+
+    try {
+        Start-Transcript -LiteralPath $script:ToolkitTranscriptPath -Force -ErrorAction Stop | Out-Null
+        $script:ToolkitTranscriptOn = $true
+    } catch {
+        $script:ToolkitTranscriptOn = $false
+        Add-ToolkitLogLine 'WARN' ('Transcript did not start: ' + $_.Exception.Message)
+    }
+
+    return $script:ToolkitLogPath
+}
+
+function Get-ToolkitLogPath {
+    return $script:ToolkitLogPath
+}
+
+function Write-ToolkitDebugOnly {
+    param(
+        [Parameter(Mandatory = $false)]
+        [AllowEmptyString()]
+        [string]$Message = ''
+    )
+    Add-ToolkitLogLine 'DEBUG' $Message
+}
+
+function Write-ToolkitTrace {
+    # Log only. Category is a short upper-case word (CMD, REG, WMI, STEP, NET ...); the
+    # number is milliseconds since the run started, so slow steps stand out.
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        [string]$Category,
+        [Parameter(Mandatory = $false, Position = 1)]
+        [AllowEmptyString()]
+        [string]$Message = ''
+    )
+    if ([string]::IsNullOrWhiteSpace($script:ToolkitLogPath)) { return }
+    $ms = [int64]([DateTime]::UtcNow - $script:ToolkitLogStartUtc).TotalMilliseconds
+    Add-ToolkitLogLine 'TRACE' ('+' + $ms + 'ms ' + $Category + ' ' + $Message)
+}
+
+function Write-ToolkitError {
+    # Log only: the whole error, so the terminal can stay short.
+    param(
+        [Parameter(Mandatory = $true, Position = 0)]
+        $ErrorRecord,
+        [Parameter(Mandatory = $false, Position = 1)]
+        [string]$Context = ''
+    )
+    if ([string]::IsNullOrWhiteSpace($script:ToolkitLogPath)) { return }
+    try {
+        $ex = $null
+        if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) { $ex = $ErrorRecord.Exception } else { $ex = $ErrorRecord }
+        Add-ToolkitLogLine 'ERROR' ($Context + ' ' + $ex.GetType().FullName + ': ' + $ex.Message)
+        if ($ErrorRecord -is [System.Management.Automation.ErrorRecord]) {
+            Add-ToolkitLogLine 'ERROR' ('  at ' + $ErrorRecord.InvocationInfo.PositionMessage.Replace([Environment]::NewLine, ' | '))
+            if ($ErrorRecord.ScriptStackTrace) { Add-ToolkitLogLine 'ERROR' ('  stack ' + $ErrorRecord.ScriptStackTrace.Replace([Environment]::NewLine, ' | ')) }
+        }
+        $inner = $ex.InnerException
+        $depth = 0
+        while ($null -ne $inner -and $depth -lt 8) {
+            Add-ToolkitLogLine 'ERROR' ('  inner ' + $inner.GetType().FullName + ': ' + $inner.Message)
+            $inner = $inner.InnerException
+            $depth++
+        }
+    } catch {}
+}
+
+function Write-ToolkitLog {
+    param(
+        [Parameter(Mandatory = $false, Position = 0)]
+        [AllowEmptyString()]
+        [string]$Message = '',
+        [Parameter(Mandatory = $false, Position = 1)]
+        [string]$Color = 'White'
+    )
+    try {
+        if ([string]::IsNullOrEmpty($Message)) {
+            Write-Host ''
+        } else {
+            Write-Host $Message -ForegroundColor $Color
+        }
+    } catch {
+        Write-Host $Message
+    }
+    Add-ToolkitLogLine '' $Message
+}
+
+function Stop-ToolkitLog {
+    param(
+        [Parameter(Mandatory = $false)]
+        [int]$ExitCode = 0
+    )
+    if (-not [string]::IsNullOrWhiteSpace($script:ToolkitLogPath)) {
+        $secs = [math]::Round(([DateTime]::UtcNow - $script:ToolkitLogStartUtc).TotalSeconds, 1)
+        Add-ToolkitLogLine '' ('Session End | ExitCode=' + $ExitCode + ' | ' + $secs + ' s')
+    }
+    if ($script:ToolkitTranscriptOn) {
+        try { Stop-Transcript | Out-Null } catch {}
+        $script:ToolkitTranscriptOn = $false
+    }
+}
+# <<< COMPONENT modular/lib/components/Toolkit-Log.ps1
+
+# >>> COMPONENT modular/lib/components/Toolkit-DependencyCheck.ps1
+# ============================================================================
+# Component : Toolkit-DependencyCheck
+# Version   : 1.1.0
+# Requires  : Windows PowerShell 5.0 or later or PowerShell 7.x, Set-StrictMode 2.0 safe
+# Depends on: none (runs first, before anything else can fail)
+# Purpose   : Start-of-run dependency check that tells the user what to do.
+#               Test-ToolkitDependencies - Windows build range (with the other edition
+#                   to use when outside it), Server Core, Windows PowerShell / PowerShell
+#                   version and edition, FullLanguage mode, 32-bit process on 64-bit
+#                   Windows, Administrator, required and optional commands, built-in
+#                   modules and System32 programs. Each item is Ok, Info, Warn or Block
+#                   and carries an Action line in plain words.
+#               Get-ToolkitElevationState - admin awareness (1.1.0): elevated or not,
+#                   SYSTEM, whether this user can elevate (member of Administrators with
+#                   a filtered token) and what to do about it.
+#               Get-ToolkitPowerShell7Status - is PowerShell 7 installed where the
+#                   launcher looks for it, is that version still supported, and can it
+#                   be installed safely on this PC (and how).
+#               Write-ToolkitDependencyReport - prints the result: blockers, warnings
+#                   and advice (every Ok line too with -ShowAll).
+#             -Admin None | Recommended | Required (1.1.0) says how much the tool needs
+#             Administrator: Required blocks, Recommended warns and lists what is skipped
+#             (-AdminOnlyChecks), None says nothing. The old -RequireAdmin $true still
+#             works and means -Admin Required.
+#             Read-only. Nothing is installed or changed.
+# Source    : Written for all six tools in Powershell-sub-components- 1.6.0.
+#             PowerShell facts from Microsoft Learn: "Install PowerShell 7 on Windows",
+#             "PowerShell Support Lifecycle", "Differences between Windows PowerShell 5.1
+#             and PowerShell 7.x" (read 2026-12-01).
+# ============================================================================
+Set-StrictMode -Version 2.0
+
+# Supported PowerShell 7 releases and their end of support (PowerShell Support
+# Lifecycle, read 2026-12-01). Update this table when Microsoft publishes a new release.
+$script:ToolkitPs7Support = @(
+    @{ Minor = '7.6'; EndOfSupport = [datetime]'2028-11-14'; Kind = 'LTS' },
+    @{ Minor = '7.5'; EndOfSupport = [datetime]'2026-11-10'; Kind = 'Stable' },
+    @{ Minor = '7.4'; EndOfSupport = [datetime]'2026-11-10'; Kind = 'LTS' }
+)
+$script:ToolkitPs7Recommended = '7.6 (LTS)'
+
+function Get-ToolkitDepOsFacts {
+    # Build, UBR, installation type and architecture from the 64-bit registry view and
+    # the environment, without any other component.
+    $f = [ordered]@{ Build = 0; InstallationType = ''; ProductName = ''; Is64BitOS = [Environment]::Is64BitOperatingSystem; Architecture = '' }
+    try {
+        $view = [Microsoft.Win32.RegistryView]::Default
+        if ([Environment]::Is64BitOperatingSystem) { $view = [Microsoft.Win32.RegistryView]::Registry64 }
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, $view)
+        $k = $base.OpenSubKey('SOFTWARE\Microsoft\Windows NT\CurrentVersion')
+        if ($null -ne $k) {
+            $b = 0
+            if ([int]::TryParse([string]$k.GetValue('CurrentBuildNumber', ''), [ref]$b)) { $f.Build = $b }
+            $f.InstallationType = [string]$k.GetValue('InstallationType', '')
+            $f.ProductName = [string]$k.GetValue('ProductName', '')
+            $k.Close()
+        }
+        $e = $base.OpenSubKey('SYSTEM\CurrentControlSet\Control\Session Manager\Environment')
+        if ($null -ne $e) { $f.Architecture = [string]$e.GetValue('PROCESSOR_ARCHITECTURE', ''); $e.Close() }
+        $base.Close()
+    } catch {}
+    if ($f.Build -eq 0) { try { $f.Build = [Environment]::OSVersion.Version.Build } catch {} }
+    if ([string]::IsNullOrEmpty($f.Architecture)) { $f.Architecture = [string]$env:PROCESSOR_ARCHITECTURE }
+    return [PSCustomObject]$f
+}
+
+function Get-ToolkitElevationState {
+    $r = [ordered]@{ IsAdmin = $false; IsSystem = $false; CanElevate = $false; Identity = ''; Advice = '' }
+    try {
+        $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+        $r.Identity = $id.Name
+        $r.IsSystem = ($id.User.Value -eq 'S-1-5-18')
+        $r.IsAdmin = ([Security.Principal.WindowsPrincipal]$id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+        if (-not $r.IsAdmin) {
+            # A filtered (UAC) token still lists the Administrators group, marked deny-only.
+            $r.CanElevate = (@($id.Groups | Where-Object { $_.Value -eq 'S-1-5-32-544' }).Count -gt 0)
+        }
+    } catch {}
+    if ($r.IsAdmin) { $r.Advice = 'Running as Administrator.' }
+    elseif ($r.CanElevate) { $r.Advice = 'Not elevated. Right-click the .cmd file and choose Run as administrator, or answer Y to the elevation prompt.' }
+    else { $r.Advice = 'Not elevated, and this account is not an administrator. Sign in as an administrator, or ask one to run the tool.' }
+    return [PSCustomObject]$r
+}
+
+function Get-ToolkitPowerShell7Status {
+    param([datetime]$Now = (Get-Date))
+    $os = Get-ToolkitDepOsFacts
+    $pf = [string]$env:ProgramW6432
+    if ([string]::IsNullOrEmpty($pf)) { $pf = [string]$env:ProgramFiles }
+    $path = ''
+    if (-not [string]::IsNullOrEmpty($pf)) { $path = Join-Path $pf 'PowerShell\7\pwsh.exe' }
+    $r = [ordered]@{
+        Installed = $false; Path = $path; Version = ''; Supported = $null; EndOfSupport = $null
+        CanInstall = $false; InstallCommand = ''; Advice = ''; Status = 'Info'
+    }
+    if (-not [string]::IsNullOrEmpty($path) -and (Test-Path -LiteralPath $path)) {
+        $r.Installed = $true
+        try { $r.Version = [string](Get-Item -LiteralPath $path).VersionInfo.ProductVersion } catch {}
+        $mm = [regex]::Match([string]$r.Version, '^(\d+\.\d+)')
+        $row = $null
+        if ($mm.Success) { $row = @($script:ToolkitPs7Support | Where-Object { $_.Minor -eq $mm.Groups[1].Value }) | Select-Object -First 1 }
+        if ($null -ne $row) {
+            $r.EndOfSupport = $row.EndOfSupport
+            $r.Supported = ($Now -le $row.EndOfSupport)
+        } elseif ($mm.Success) {
+            $r.Supported = ([version]($mm.Groups[1].Value + '.0') -gt [version]'7.6.0')
+        }
+    }
+    $arch = ([string]$os.Architecture).ToUpperInvariant()
+    $isServer = ([string]$os.InstallationType -like 'Server*')
+    $isCore = ([string]$os.InstallationType -eq 'Server Core')
+    if (-not $os.Is64BitOS -or $arch -eq 'X86') {
+        $r.CanInstall = $false
+        $r.Advice = 'This is 32-bit Windows. Microsoft publishes PowerShell 7 only for x64 and Arm64, so keep using Windows PowerShell 5.1 (the tool supports it).'
+    } else {
+        $r.CanInstall = $true
+        # The launcher looks in the 64-bit Program Files\PowerShell\7 folder, where the MSI installs. Since
+        # 7.6.0 winget installs the MSIX package by default, which goes elsewhere, so the
+        # MSI installer type is asked for explicitly.
+        if ($isServer -and [int]$os.Build -lt 26100) {
+            $r.InstallCommand = 'Download the PowerShell 7.6 MSI (x64 or Arm64) from https://github.com/PowerShell/PowerShell/releases and run it as Administrator (winget is not available on Windows Server 2022 or earlier).'
+        } elseif ($isCore) {
+            $r.InstallCommand = 'Use the PowerShell 7.6 MSI or ZIP package from https://github.com/PowerShell/PowerShell/releases (winget is only included with Desktop Experience).'
+        } else {
+            $r.InstallCommand = 'winget install --id Microsoft.PowerShell --source winget --installer-type wix'
+        }
+        if ($r.Installed -and $r.Supported -eq $false) {
+            $r.Status = 'Warn'
+            $r.Advice = 'PowerShell ' + $r.Version + ' is out of support. Update it to ' + $script:ToolkitPs7Recommended + ', or run the tool with /ForcePS5. Update: ' + $(if ($r.InstallCommand -like 'winget*') { 'winget upgrade --id Microsoft.PowerShell' } else { $r.InstallCommand })
+        } elseif ($r.Installed) {
+            $r.Advice = 'PowerShell ' + $r.Version + ' is installed and supported.'
+        } else {
+            $r.Advice = 'PowerShell 7 is not installed. It is optional: this tool runs on Windows PowerShell 5.1. It is safe to add because it installs side by side and does not replace Windows PowerShell 5.1. To install: ' + $r.InstallCommand
+        }
+    }
+    return [PSCustomObject]$r
+}
+
+function Test-ToolkitDependencies {
+    param(
+        [string]$ToolName = 'This tool',
+        [int]$MinimumBuild = 10240,
+        [int]$MaximumBuild = 0,
+        [string]$OutsideBuildAction = '',
+        [version]$MinimumPSVersion = '5.1',
+        [bool]$AllowServerCore = $true,
+        [bool]$RequireAdmin = $false,
+        [ValidateSet('None', 'Recommended', 'Required')]
+        [string]$Admin = 'None',
+        [string[]]$AdminOnlyChecks = @(),
+        [bool]$Require64BitProcess = $false,
+        [string[]]$Commands = @(),
+        [string[]]$OptionalCommands = @(),
+        [string[]]$Modules = @(),
+        [string[]]$Programs = @(),
+        [bool]$IncludePowerShell7Advice = $true
+    )
+    $items = New-Object System.Collections.Generic.List[object]
+    $add = {
+        param($Name, $Status, $Detail, $Action)
+        $items.Add([PSCustomObject]@{ Name = $Name; Status = $Status; Detail = $Detail; Action = $Action })
+    }
+    $os = Get-ToolkitDepOsFacts
+
+    # Windows build range: the other edition of the tool covers the rest.
+    $b = [int]$os.Build
+    $outside = ($b -gt 0 -and ($b -lt $MinimumBuild -or ($MaximumBuild -gt 0 -and $b -gt $MaximumBuild)))
+    $range = 'build ' + $MinimumBuild + $(if ($MaximumBuild -gt 0) { ' to ' + $MaximumBuild } else { ' or later' })
+    if ($outside) {
+        $act = $OutsideBuildAction
+        if ([string]::IsNullOrEmpty($act)) { $act = 'Use a Windows version this tool supports (' + $range + ').' }
+        & $add 'Windows build' 'Block' ('Build ' + $b + ' is outside ' + $range + '.') $act
+    } else {
+        & $add 'Windows build' 'Ok' ('Build ' + $b + ' (' + $range + ')') ''
+    }
+
+    if ([string]$os.InstallationType -eq 'Server Core') {
+        if ($AllowServerCore) { & $add 'Server Core' 'Info' 'Server Core: no desktop programs (Event Viewer, Notepad) to open reports.' 'Copy the report folder to a PC with a desktop to read it.' }
+        else { & $add 'Server Core' 'Block' 'This tool needs Windows with a desktop.' 'Run it on Windows Server with Desktop Experience or on Windows 10/11.' }
+    }
+
+    # PowerShell version and edition.
+    $psv = $PSVersionTable.PSVersion
+    $ed = 'Desktop'
+    try { $ed = [string]$PSVersionTable.PSEdition } catch {}
+    $psName = $(if ($ed -eq 'Core') { 'PowerShell ' } else { 'Windows PowerShell ' }) + $psv.ToString()
+    if ($psv -lt $MinimumPSVersion) {
+        & $add 'PowerShell version' 'Block' ($psName + ' is older than ' + $MinimumPSVersion + '.') 'Windows PowerShell 5.1 is part of Windows 10 version 1607 (Anniversary Update) and Windows Server 2016 and later. Update Windows to get it.'
+    } else {
+        & $add 'PowerShell version' 'Ok' $psName ''
+    }
+
+    # FullLanguage mode (the launcher checks this too; a direct .ps1 run does not).
+    $lm = 'FullLanguage'
+    try { $lm = [string]$ExecutionContext.SessionState.LanguageMode } catch {}
+    if ($lm -ne 'FullLanguage') {
+        & $add 'Language mode' 'Block' ('PowerShell runs in ' + $lm + ' mode (AppLocker or App Control for Business policy).') 'Ask the administrator of this PC to allow the tool, or run it where FullLanguage mode is allowed.'
+    }
+
+    # 32-bit PowerShell on 64-bit Windows sees a redirected registry and System32.
+    if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) {
+        $st = $(if ($Require64BitProcess) { 'Block' } else { 'Warn' })
+        & $add '64-bit PowerShell' $st 'This is 32-bit PowerShell on 64-bit Windows; some modules (BitLocker, Storage, Appx) and System32 programs are not visible.' 'Start the tool from its .cmd file, which opens 64-bit PowerShell, or run %SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe.'
+    }
+
+    if ($RequireAdmin) { $Admin = 'Required' }
+    $elev = Get-ToolkitElevationState
+    if ($Admin -ne 'None' -and -not $elev.IsAdmin) {
+        if ($Admin -eq 'Required') {
+            & $add 'Administrator' 'Block' 'The session is not elevated.' $elev.Advice
+        } else {
+            $skipped = ''
+            if (@($AdminOnlyChecks).Count -gt 0) { $skipped = ' Skipped without it: ' + (@($AdminOnlyChecks) -join ', ') + '.' }
+            & $add 'Administrator' 'Warn' ('Not elevated, so the results are partial.' + $skipped) $elev.Advice
+        }
+    }
+
+    foreach ($c in @($Commands)) {
+        if ([string]::IsNullOrEmpty($c)) { continue }
+        if ($null -eq (Get-Command -Name $c -ErrorAction SilentlyContinue)) {
+            & $add ('Command ' + $c) 'Block' ($c + ' is not available in ' + $psName + '.') $(if ($ed -eq 'Core') { 'Run the tool with /ForcePS5 to use Windows PowerShell 5.1.' } else { 'This Windows installation is missing a built-in part; run the System Repair Toolkit or DISM /RestoreHealth.' })
+        }
+    }
+    foreach ($c in @($OptionalCommands)) {
+        if ([string]::IsNullOrEmpty($c)) { continue }
+        if ($null -eq (Get-Command -Name $c -ErrorAction SilentlyContinue)) {
+            & $add ('Command ' + $c) 'Warn' ($c + ' is not available; the checks that use it are skipped.') 'Nothing to do unless you need those checks; the Windows feature that provides it may not be installed on this edition.'
+        }
+    }
+    foreach ($m in @($Modules)) {
+        if ([string]::IsNullOrEmpty($m)) { continue }
+        if ($null -eq (Get-Module -ListAvailable -Name $m -ErrorAction SilentlyContinue)) {
+            & $add ('Module ' + $m) 'Warn' ('The built-in ' + $m + ' module is not available.') 'The checks that need it are skipped. It ships with Windows features that may not be installed on this edition.'
+        }
+    }
+    $sysDir = [string][Environment]::SystemDirectory
+    foreach ($p in @($Programs)) {
+        if ([string]::IsNullOrEmpty($p) -or [string]::IsNullOrEmpty($sysDir)) { continue }
+        $full = Join-Path $sysDir $p
+        if (-not (Test-Path -LiteralPath $full)) {
+            & $add ('Program ' + $p) 'Block' ($p + ' was not found in ' + [Environment]::SystemDirectory + '.') 'This Windows installation is missing a built-in program; run the System Repair Toolkit or DISM /RestoreHealth.'
+        }
+    }
+
+    $ps7 = $null
+    if ($IncludePowerShell7Advice) {
+        $ps7 = Get-ToolkitPowerShell7Status
+        if ($ps7.Status -eq 'Warn') { & $add 'PowerShell 7' 'Warn' $ps7.Advice '' }
+        else { & $add 'PowerShell 7' 'Info' $ps7.Advice '' }
+    }
+
+    $blocked = @($items | Where-Object { $_.Status -eq 'Block' }).Count
+    $warned = @($items | Where-Object { $_.Status -eq 'Warn' }).Count
+    return [PSCustomObject]@{
+        ToolName = $ToolName; Ok = ($blocked -eq 0); Blocked = $blocked; Warnings = $warned
+        Items = $items.ToArray(); Os = $os; PowerShell7 = $ps7; Elevation = $elev
+    }
+}
+
+function Write-ToolkitDependencyReport {
+    param(
+        [Parameter(Mandatory = $true)]$Result,
+        [switch]$ShowAll
+    )
+    $title = '[DEPENDENCIES] ' + $Result.ToolName + ': '
+    if ($Result.Blocked -gt 0) { Write-Host ($title + $Result.Blocked + ' blocker(s), ' + $Result.Warnings + ' warning(s)') -ForegroundColor Red }
+    elseif ($Result.Warnings -gt 0) { Write-Host ($title + 'ready, ' + $Result.Warnings + ' warning(s)') -ForegroundColor Yellow }
+    else { Write-Host ($title + 'ready') -ForegroundColor Green }
+    foreach ($i in @($Result.Items)) {
+        # Ok lines only with -ShowAll; Info lines (PowerShell 7 advice, Server Core) always.
+        if (-not $ShowAll -and $i.Status -eq 'Ok') { continue }
+        $color = 'Gray'
+        $tag = '[OK]   '
+        switch ($i.Status) {
+            'Block' { $color = 'Red'; $tag = '[BLOCK]' }
+            'Warn'  { $color = 'Yellow'; $tag = '[WARN] ' }
+            'Info'  { $color = 'Cyan'; $tag = '[INFO] ' }
+        }
+        Write-Host ('  ' + $tag + ' ' + $i.Name + ': ' + $i.Detail) -ForegroundColor $color
+        if (-not [string]::IsNullOrEmpty([string]$i.Action)) { Write-Host ('          Action: ' + $i.Action) -ForegroundColor $color }
+    }
+}
+# <<< COMPONENT modular/lib/components/Toolkit-DependencyCheck.ps1
+
 # ============================================================================
 # Repair functions (kept identical in windows11_repair.cmd, windows_repair_compat.cmd
 # and modular\lib, modular\steps; scripts/verify_toolkit.mjs checks this)
 # ============================================================================
-function Write-Log {
+# >>> MODULE modular/lib/logging.cmd
+function Write-RtLog {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Message)
     Write-Host $Message
-    Write-LogOnly $Message
+    Write-RtLogOnly $Message
 }
 
-function Write-LogOnly {
+function Write-RtLogOnly {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Message)
+    # Debug log only (shared Toolkit-Log): nothing is shown in the terminal.
     if (-not $script:SessionLog) { return }
-    $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
-    Add-Content -LiteralPath $script:SessionLog -Value "[$ts] $Message" -Encoding UTF8 -ErrorAction SilentlyContinue
+    Write-ToolkitDebugOnly $Message
 }
 
-function Test-IsReparsePoint {
+function Test-RtIsReparsePoint {
     param([Parameter(Mandatory)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return $false }
     try {
@@ -2389,48 +2958,37 @@ function Test-IsReparsePoint {
     } catch { return $true }
 }
 
-function Initialize-SessionLog {
+function Initialize-RtSessionLog {
+    # Logs go to <script folder>\logs only (shared Toolkit-Log): a very detailed debug log
+    # plus a transcript, never shown in the terminal. No log is written when the script
+    # folder is writable by standard users or the logs folder is a reparse point, because
+    # an elevated run must not write into a folder a standard user can redirect.
     if ($env:TOOLKIT_NO_LOG -eq '1') {
         $script:SessionLog = $null
         Write-Host '[INFO] Session log file disabled (/NoLog).'
         return
     }
-
-    $ts       = Get-Date -Format 'yyyyMMdd_HHmmss'
-    $logName  = "dism_repair_$($env:COMPUTERNAME)_$ts.log"
-    $primary  = Join-Path $ScriptDir $logName
-    $fallback = Join-Path "$env:SystemRoot\Logs" $logName
-    $target   = if ($script:UnsafeDir -or (Test-IsReparsePoint $primary)) { $fallback } else { $primary }
-
-    $header = @(
-        '============================================================================',
-        "  SYSTEM REPAIR SESSION LOG  $([IO.Path]::GetFileName($ScriptPath))  [$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')]",
-        '============================================================================',
-        "Tool       : $($env:TOOL_NAME) v$($env:TOOL_VERSION)",
-        "Script dir : $ScriptDir",
-        "Unsafe dir : $($script:UnsafeDir)",
-        "PowerShell : $($PSVersionTable.PSVersion) ($($env:TOOLKIT_PS_ENGINE))",
-        "Computer   : $($env:COMPUTERNAME)",
-        '============================================================================'
-    )
-
-    foreach ($candidate in @($target, $fallback)) {
-        try {
-            Set-Content -LiteralPath $candidate -Value $header -Encoding UTF8 -ErrorAction Stop
-            $script:SessionLog = $candidate
-            break
-        } catch {
-            $script:SessionLog = $null
-        }
+    if ($script:UnsafeDir -or (Test-RtIsReparsePoint (Join-Path $ScriptDir 'logs'))) {
+        $script:SessionLog = $null
+        Write-Host '[WARN] No log file is written: the script folder is not an administrator-only folder.'
+        return
     }
-    if ($script:SessionLog) {
+    $path = ''
+    try { $path = [string](Initialize-ToolkitLog -PreferredDir $ScriptDir -Prefix 'SystemRepair') } catch { $path = '' }
+    if ($path) {
+        $script:SessionLog = $path
+        $env:LOG_FILE = $path
+        Write-ToolkitDebugOnly ("Tool: $($env:TOOL_NAME) v$($env:TOOL_VERSION); script dir: $ScriptDir; unsafe dir: $($script:UnsafeDir)")
         Write-Host "[INFO] Session log: $($script:SessionLog)"
     } else {
+        $script:SessionLog = $null
         Write-Host '[WARN] Could not create a session log file; continuing without one.'
     }
 }
+# <<< MODULE modular/lib/logging.cmd
 
-function Start-RepairStage {
+# >>> MODULE modular/lib/progress_ui.cmd
+function Start-RtStage {
     param(
         [Parameter(Mandatory)][int]$Index,
         [Parameter(Mandatory)][string]$Name
@@ -2439,10 +2997,10 @@ function Start-RepairStage {
     $script:StageName     = $Name
     $script:StageStartUtc = [DateTime]::UtcNow
     Set-ToolkitActivityStep -Step $Index -Label $Name
-    Write-LogOnly ('==== Step {0} of {1}: {2} (run time so far {3}) ====' -f $Index, $script:StageTotal, $Name, (Format-ToolkitDuration -Duration ([DateTime]::UtcNow - $script:RunStartUtc)))
+    Write-RtLogOnly ('==== Step {0} of {1}: {2} (run time so far {3}) ====' -f $Index, $script:StageTotal, $Name, (Format-ToolkitDuration -Duration ([DateTime]::UtcNow - $script:RunStartUtc)))
 }
 
-function Complete-RepairStage {
+function Complete-RtStage {
     param([Parameter(Mandatory)][string]$Result)
     if ($script:StageIndex -le 0) { return }
     $took = Format-ToolkitDuration -Duration ([DateTime]::UtcNow - $script:StageStartUtc)
@@ -2451,65 +3009,67 @@ function Complete-RepairStage {
         Result   = $Result
         Duration = $took
     })
-    Write-Log "  [Step done] $Result ($took)"
+    Write-RtLog "  [Step done] $Result ($took)"
 }
 
-function Write-RepairSummary {
+function Write-RtSummary {
     if ($script:StepResults.Count -eq 0 -or $script:SummaryWritten) { return }
     $script:SummaryWritten = $true
-    Write-Log ''
-    Write-Log '============================================================================'
-    Write-Log ('  RUN SUMMARY  (total time {0})' -f (Format-ToolkitDuration -Duration ([DateTime]::UtcNow - $script:RunStartUtc)))
-    Write-Log '============================================================================'
+    Write-RtLog ''
+    Write-RtLog '============================================================================'
+    Write-RtLog ('  RUN SUMMARY  (total time {0})' -f (Format-ToolkitDuration -Duration ([DateTime]::UtcNow - $script:RunStartUtc)))
+    Write-RtLog '============================================================================'
     foreach ($r in $script:StepResults) {
-        Write-Log ('  {0,-44} {1,9}  {2}' -f $r.Step, $r.Duration, $r.Result)
+        Write-RtLog ('  {0,-44} {1,9}  {2}' -f $r.Step, $r.Duration, $r.Result)
     }
     if ($script:RestartRequired) {
-        Write-Log '  [!] Windows reported that a restart is needed to finish servicing.'
+        Write-RtLog '  [!] Windows reported that a restart is needed to finish servicing.'
     }
-    if ($script:SessionLog) { Write-Log "  Session log: $($script:SessionLog)" }
-    Write-Log '============================================================================'
+    if ($script:SessionLog) { Write-RtLog "  Session log: $($script:SessionLog)" }
+    Write-RtLog '============================================================================'
 }
 
-function Invoke-NativeTool {
+function Invoke-RtNativeTool {
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [Parameter(Mandatory)][AllowEmptyString()][string]$Arguments,
         [Parameter(Mandatory)][string]$Activity
     )
     $exeName = [IO.Path]::GetFileName($FilePath)
-    Write-Log "  [Running] $exeName $Arguments"
+    Write-RtLog "  [Running] $exeName $Arguments"
     $logPath = if ($script:SessionLog) { $script:SessionLog } else { '' }
     $run = Invoke-ToolkitProcessWithActivity -FilePath $FilePath -ArgumentList $Arguments -Label $Activity -LogPath $logPath
-    Write-Log ('  [Result] {0} exited with code {1} after {2}.' -f $exeName, $run.ExitCode, $run.DurationText)
+    Write-RtLog ('  [Result] {0} exited with code {1} after {2}.' -f $exeName, $run.ExitCode, $run.DurationText)
     return [PSCustomObject]@{
         ExitCode = [int]$run.ExitCode
         Lines    = @(@($run.Output) + @($run.ErrorOutput))
     }
 }
+# <<< MODULE modular/lib/progress_ui.cmd
 
-function Clear-ConsoleKeyBuffer {
+# >>> MODULE modular/lib/timed_prompts.cmd
+function Clear-RtConsoleKeyBuffer {
     try {
         while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
     } catch {}
 }
 
-function Read-TimedYesNo {
+function Read-RtTimedYesNo {
     param(
         [Parameter(Mandatory)][string]$Prompt,
         [Parameter(Mandatory)][string]$Label,
         [int]$TimeoutSeconds = 90,
         [ValidateSet('Y','N')][string]$Default = 'N'
     )
-    Write-LogOnly "  [Prompt] $Label (${TimeoutSeconds}s, default $Default)"
+    Write-RtLogOnly "  [Prompt] $Label (${TimeoutSeconds}s, default $Default)"
     if ($env:TOOLKIT_NONINTERACTIVE -eq '1') {
-        Write-Log "  [Choice] $Label result: $Default (/NonInteractive)"
+        Write-RtLog "  [Choice] $Label result: $Default (/NonInteractive)"
         return $Default
     }
 
     Clear-ToolkitActivityStatus
     Set-ToolkitActivityWaiting -Waiting $true
-    Clear-ConsoleKeyBuffer
+    Clear-RtConsoleKeyBuffer
     Write-Host "$Prompt [Y/N] (defaults to $Default in ${TimeoutSeconds}s, Esc cancels): " -NoNewline
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $result   = $null
@@ -2533,11 +3093,11 @@ function Read-TimedYesNo {
     } finally {
         Set-ToolkitActivityWaiting -Waiting $false
     }
-    Write-LogOnly "  [Choice] $Label result: $result"
+    Write-RtLogOnly "  [Choice] $Label result: $result"
     return $result
 }
 
-function Read-TimedIndex {
+function Read-RtTimedIndex {
     param(
         [Parameter(Mandatory)][string]$Prompt,
         [Parameter(Mandatory)][string]$Label,
@@ -2546,15 +3106,15 @@ function Read-TimedIndex {
         [int]$TimeoutSeconds = 90
     )
     $validList = ($ValidIndices -join ', ')
-    Write-LogOnly "  [Prompt] $Label (valid: $validList; ${TimeoutSeconds}s, default $DefaultIndex)"
+    Write-RtLogOnly "  [Prompt] $Label (valid: $validList; ${TimeoutSeconds}s, default $DefaultIndex)"
     if ($env:TOOLKIT_NONINTERACTIVE -eq '1') {
-        Write-Log "  [Choice] $Label result: $DefaultIndex (/NonInteractive)"
+        Write-RtLog "  [Choice] $Label result: $DefaultIndex (/NonInteractive)"
         return $DefaultIndex
     }
 
     Clear-ToolkitActivityStatus
     Set-ToolkitActivityWaiting -Waiting $true
-    Clear-ConsoleKeyBuffer
+    Clear-RtConsoleKeyBuffer
     Write-Host "$Prompt [$validList] (defaults to $DefaultIndex in ${TimeoutSeconds}s, Esc cancels): " -NoNewline
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $buf      = ''
@@ -2604,17 +3164,17 @@ function Read-TimedIndex {
     } finally {
         Set-ToolkitActivityWaiting -Waiting $false
     }
-    Write-LogOnly "  [Choice] $Label result: $result"
+    Write-RtLogOnly "  [Choice] $Label result: $result"
     return $result
 }
 
-function Wait-SkippableSeconds {
+function Wait-RtSkippableSeconds {
     param(
         [int]$Seconds = 10,
         [Parameter(Mandatory)][string]$NextStepLabel
     )
     if ($env:TOOLKIT_NONINTERACTIVE -eq '1') { return }
-    Clear-ConsoleKeyBuffer
+    Clear-RtConsoleKeyBuffer
     $deadline = (Get-Date).AddSeconds($Seconds)
     try {
         while ((Get-Date) -lt $deadline) {
@@ -2632,7 +3192,7 @@ function Wait-SkippableSeconds {
     Clear-ToolkitActivityStatus
 }
 
-function Confirm-RiskyStep {
+function Confirm-RtRiskyStep {
     param(
         [Parameter(Mandatory)][string]$Word,
         [Parameter(Mandatory)][string]$Prompt,
@@ -2641,11 +3201,13 @@ function Confirm-RiskyStep {
     Clear-ToolkitActivityStatus
     $ok = Read-ToolkitTypedConfirmation -Word $Word -Prompt $Prompt -Details $Details -TimeoutSeconds 300 -NonInteractive ($env:TOOLKIT_NONINTERACTIVE -eq '1')
     $txt = if ($ok) { 'confirmed' } else { 'not confirmed' }
-    Write-LogOnly "  [Confirm $Word] $Prompt -> $txt"
+    Write-RtLogOnly "  [Confirm $Word] $Prompt -> $txt"
     return [bool]$ok
 }
+# <<< MODULE modular/lib/timed_prompts.cmd
 
-function Show-RepairNotice {
+# >>> MODULE modular/lib/notice_dialog.cmd
+function Show-RtNotice {
     param(
         [Parameter(Mandatory)][string[]]$Lines,
         [int]$ExitCode = 1
@@ -2654,7 +3216,7 @@ function Show-RepairNotice {
     $noticePrimary  = Join-Path $ScriptDir 'dism_repair_notice.log'
     $noticeFallback = Join-Path "$env:SystemRoot\Logs" 'dism_repair_notice.log'
     $noticePath     = $noticePrimary
-    if ($script:UnsafeDir -or (Test-IsReparsePoint $noticePath)) { $noticePath = $noticeFallback }
+    if ($script:UnsafeDir -or (Test-RtIsReparsePoint $noticePath)) { $noticePath = $noticeFallback }
 
     $rule = '============================================================================'
     $body = @($rule, "  SYSTEM REPAIR NOTICE  [$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')]  exit code $ExitCode", $rule, '') + $Lines + @('', $rule)
@@ -2664,9 +3226,9 @@ function Show-RepairNotice {
         $noticePath = $noticeFallback
         try { Set-Content -LiteralPath $noticePath -Value $body -Encoding UTF8 -ErrorAction Stop } catch { $noticePath = '(could not be written)' }
     }
-    Write-LogOnly '--- NOTICE / STOP ---'
-    foreach ($l in $Lines) { Write-LogOnly $l }
-    Write-LogOnly "Notice log: $noticePath"
+    Write-RtLogOnly '--- NOTICE / STOP ---'
+    foreach ($l in $Lines) { Write-RtLogOnly $l }
+    Write-RtLogOnly "Notice log: $noticePath"
 
     $color = if ($ExitCode -eq 2 -or $ExitCode -eq 4) { 'Yellow' } else { 'Red' }
     Write-Host ''
@@ -2674,19 +3236,26 @@ function Show-RepairNotice {
     Write-Host "Notice log : $noticePath"
     $sLogDisp = if ($script:SessionLog) { $script:SessionLog } else { '(not started)' }
     Write-Host "Session log: $sLogDisp"
-    Write-RepairSummary
+    Write-RtSummary
     $script:RunResult = if ($ExitCode -eq 2) { 'Cancelled' } elseif ($ExitCode -eq 0) { 'Completed' } else { 'Failed' }
     $global:TOOLKIT_EXIT_CODE = $ExitCode
+    if ($script:RtHosted) {
+        # Run from another script through Invoke-RtChecks: report the code instead of ending the process.
+        $script:RtStopCode = $ExitCode
+        throw 'RtStop'
+    }
     exit $ExitCode
 }
+# <<< MODULE modular/lib/notice_dialog.cmd
 
-function Invoke-DismFailure {
+# >>> MODULE modular/lib/dism_errors.cmd
+function Invoke-RtDismFailure {
     param([Parameter(Mandatory)][int]$Code)
     $hex = '0x{0:x8}' -f $Code
-    Write-Log "[ERROR] DISM failed with exit code $Code ($hex). The last 20 lines of dism.log are copied to the session log."
+    Write-RtLog "[ERROR] DISM failed with exit code $Code ($hex). The last 20 lines of dism.log are copied to the session log."
     $dismLog = "$env:SystemRoot\Logs\DISM\dism.log"
     if (Test-Path -LiteralPath $dismLog) {
-        Get-Content -LiteralPath $dismLog -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object { Write-LogOnly "  [dism.log] $_" }
+        Get-Content -LiteralPath $dismLog -Tail 20 -ErrorAction SilentlyContinue | ForEach-Object { Write-RtLogOnly "  [dism.log] $_" }
     }
     $osLabel = if ($script:OsFamily) { $script:OsFamily } else { 'Windows' }
     $recStep = if ($script:OsBuildInt -ge 22621) {
@@ -2725,7 +3294,7 @@ function Invoke-DismFailure {
     $logs = "Logs: $env:SystemRoot\Logs\DISM\dism.log and $env:SystemRoot\Logs\CBS\CBS.log"
     if ($map.ContainsKey($hex)) {
         $info = $map[$hex]
-        Show-RepairNotice -ExitCode 3 -Lines @(
+        Show-RtNotice -ExitCode 3 -Lines @(
             "[ERROR] DISM failed: $($info[0]) (exit code $Code).",
             "Cause      : $($info[1])",
             "Next step 1: $($info[2])",
@@ -2733,7 +3302,7 @@ function Invoke-DismFailure {
             $logs
         )
     }
-    Show-RepairNotice -ExitCode 3 -Lines @(
+    Show-RtNotice -ExitCode 3 -Lines @(
         "[ERROR] DISM failed with exit code $Code ($hex).",
         'Cause      : This code is not in the built-in list.',
         'Next step 1: Read the end of dism.log and CBS.log for the failing component.',
@@ -2741,8 +3310,10 @@ function Invoke-DismFailure {
         $logs
     )
 }
+# <<< MODULE modular/lib/dism_errors.cmd
 
-function Invoke-DismImageOp {
+# >>> MODULE modular/lib/dism_compat.cmd
+function Invoke-RtDismImageOp {
     param(
         [Parameter(Mandatory)]
         [ValidateSet('CheckHealth','ScanHealth','RestoreHealth','StartComponentCleanup','AnalyzeComponentStore')]
@@ -2751,9 +3322,9 @@ function Invoke-DismImageOp {
     )
     $dismArgs = "/English /Online /Cleanup-Image /$Operation"
     if ($SourceArgs) { $dismArgs += " $SourceArgs" }
-    $run = Invoke-NativeTool -FilePath "$script:SysDir\dism.exe" -Arguments $dismArgs -Activity "DISM $Operation"
+    $run = Invoke-RtNativeTool -FilePath "$script:SysDir\dism.exe" -Arguments $dismArgs -Activity "DISM $Operation"
     $rc  = $run.ExitCode
-    if ($rc -ne 0 -and $rc -ne 3010) { Invoke-DismFailure -Code $rc }
+    if ($rc -ne 0 -and $rc -ne 3010) { Invoke-RtDismFailure -Code $rc }
     if ($rc -eq 3010) { $script:RestartRequired = $true }
 
     $health = 'Healthy'
@@ -2776,7 +3347,7 @@ function Invoke-DismImageOp {
     }
 }
 
-function Get-WindowsImageCompat {
+function Get-RtWindowsImageCompat {
     param(
         [Parameter(Mandatory)][string]$ImagePath,
         [int]$Index = 0
@@ -2784,7 +3355,7 @@ function Get-WindowsImageCompat {
     $dismExe = "$script:SysDir\dism.exe"
     if ($Index -gt 0) {
         $out = @(& $dismExe /English /Get-WimInfo "/WimFile:$ImagePath" "/Index:$Index" 2>&1)
-        if ($LASTEXITCODE -ne 0) { Invoke-DismFailure -Code $LASTEXITCODE }
+        if ($LASTEXITCODE -ne 0) { Invoke-RtDismFailure -Code $LASTEXITCODE }
         $name = ''; $ver = ''; $spb = 'N/A'
         foreach ($ln in $out) {
             $s = "$ln"
@@ -2795,7 +3366,7 @@ function Get-WindowsImageCompat {
         return [PSCustomObject]@{ ImageIndex = $Index; ImageName = $name; Version = $ver; SPBuild = $spb }
     }
     $out = @(& $dismExe /English /Get-WimInfo "/WimFile:$ImagePath" 2>&1)
-    if ($LASTEXITCODE -ne 0) { Invoke-DismFailure -Code $LASTEXITCODE }
+    if ($LASTEXITCODE -ne 0) { Invoke-RtDismFailure -Code $LASTEXITCODE }
     $list   = @()
     $curIdx = 0
     foreach ($ln in $out) {
@@ -2809,57 +3380,63 @@ function Get-WindowsImageCompat {
     }
     return $list
 }
+# <<< MODULE modular/lib/dism_compat.cmd
 
-function Remove-TempWim {
+# >>> MODULE modular/lib/temp_wim.cmd
+function Remove-RtTempWim {
     if (-not $script:TempWim) { return }
     if (-not (Test-Path -LiteralPath $script:TempWim)) { $script:TempWim = $null; return }
     Remove-Item -LiteralPath $script:TempWim -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $script:TempWim) {
-        Write-Log "[WARN] Could not remove the temporary image $($script:TempWim) (still in use?). Delete it by hand after DISM has finished."
+        Write-RtLog "[WARN] Could not remove the temporary image $($script:TempWim) (still in use?). Delete it by hand after DISM has finished."
     } else {
-        Write-Log "[Cleanup] Removed the temporary image $($script:TempWim)"
+        Write-RtLog "[Cleanup] Removed the temporary image $($script:TempWim)"
     }
     $script:TempWim = $null
 }
+# <<< MODULE modular/lib/temp_wim.cmd
 
-function Request-Restart {
+# >>> MODULE modular/lib/reboot_bitlocker.cmd
+function Request-RtRestart {
     param([Parameter(Mandatory)][string]$Reason)
-    $ok = Confirm-RiskyStep -Word 'RESTART' -Prompt "$Reason. Restart this PC in 2 minutes?" -Details @(
+    $ok = Confirm-RtRiskyStep -Word 'RESTART' -Prompt "$Reason. Restart this PC in 2 minutes?" -Details @(
         'Open programs will be closed. Save your work first.',
         'You can cancel the countdown with: shutdown /a'
     )
     if (-not $ok) {
-        Write-Log '  [SKIP] No restart scheduled.'
+        Write-RtLog '  [SKIP] No restart scheduled.'
         return $false
     }
 
     $bl = Get-ToolkitBitLockerState -MountPoint $env:SystemDrive
     if ($bl.ProtectionOn -eq $true -and $bl.RequiresBootInput) {
-        Write-Log "[WARN] BitLocker on $env:SystemDrive asks for a PIN, startup key or passphrase at boot ($($bl.KeyProtectors -join ', ')). Someone must unlock the PC at restart."
+        Write-RtLog "[WARN] BitLocker on $env:SystemDrive asks for a PIN, startup key or passphrase at boot ($($bl.KeyProtectors -join ', ')). Someone must unlock the PC at restart."
     } elseif ($bl.Found) {
-        Write-Log "  [BitLocker] $env:SystemDrive protection $($bl.Protection); no pre-boot PIN or startup key (checked with $($bl.Source))."
+        Write-RtLog "  [BitLocker] $env:SystemDrive protection $($bl.Protection); no pre-boot PIN or startup key (checked with $($bl.Source))."
     } else {
-        Write-Log '  [BitLocker] BitLocker / Device Encryption is not available or the drive is not protected.'
+        Write-RtLog '  [BitLocker] BitLocker / Device Encryption is not available or the drive is not protected.'
     }
 
-    Write-Log '[Running] shutdown.exe /r /t 120 /d p:2:2'
+    Write-RtLog '[Running] shutdown.exe /r /t 120 /d p:2:2'
     & "$script:SysDir\shutdown.exe" /r /t 120 /d p:2:2 /c 'Windows repair script: restart to finish servicing. Save your work now.'
     $rc = $LASTEXITCODE
     if ($rc -eq 1190) {
         # ERROR_SHUTDOWN_IS_SCHEDULED: a restart or shutdown is already counting down.
-        Write-Log '[WARN] A restart or shutdown is already scheduled on this PC (code 1190); no second one was added.'
-        Write-Log '       Let it run, or cancel it with: shutdown /a'
+        Write-RtLog '[WARN] A restart or shutdown is already scheduled on this PC (code 1190); no second one was added.'
+        Write-RtLog '       Let it run, or cancel it with: shutdown /a'
         return $true
     }
     if ($rc -ne 0) {
-        Write-Log "[ERROR] shutdown.exe failed with code $rc. Restart the PC yourself to finish."
+        Write-RtLog "[ERROR] shutdown.exe failed with code $rc. Restart the PC yourself to finish."
         return $false
     }
-    Write-Log 'Restart scheduled in 2 minutes. To cancel it, run: shutdown /a'
+    Write-RtLog 'Restart scheduled in 2 minutes. To cancel it, run: shutdown /a'
     return $true
 }
+# <<< MODULE modular/lib/reboot_bitlocker.cmd
 
-function Invoke-WrapTarget {
+# >>> MODULE modular/lib/wrap_target.cmd
+function Invoke-RtWrapTarget {
     param(
         [Parameter(Mandatory)][string]$TargetPath,
         [string]$TargetArgs = ''
@@ -2903,8 +3480,10 @@ function Invoke-WrapTarget {
     $proc = Start-Process @startParams
     return $proc.ExitCode
 }
+# <<< MODULE modular/lib/wrap_target.cmd
 
-function Get-UserWritableReason {
+# >>> MODULE modular/steps/01_check_admin_dir.cmd
+function Get-RtUserWritableReason {
     # Returns why standard users can change -Path, or '' when they cannot (or when it
     # cannot be told). Checks allow entries for Everyone, Authenticated Users, Users
     # and INTERACTIVE (by SID, so it works in every display language). A file counts
@@ -2948,17 +3527,17 @@ function Get-UserWritableReason {
     return ''
 }
 
-function Test-AdminAndLaunchDir {
-    Write-Log '[Check 1/11] Checking Administrator rights...'
+function Test-RtAdminAndLaunchDir {
+    Write-RtLog '[Check 1/11] Checking Administrator rights...'
     if (-not (Test-ToolkitAdministrator)) {
-        Show-RepairNotice -ExitCode 1 -Lines @(
+        Show-RtNotice -ExitCode 1 -Lines @(
             '[ERROR] This script must run as Administrator.',
             'Right-click the script and choose "Run as administrator", or accept the UAC prompt the launcher shows.'
         )
     }
-    Write-Log '  [PASS] Running as Administrator.'
+    Write-RtLog '  [PASS] Running as Administrator.'
 
-    Write-Log '[Check 1b/11] Checking the launch folder...'
+    Write-RtLog '[Check 1b/11] Checking the launch folder...'
     $unsafePrefixes = @($env:USERPROFILE, $env:PUBLIC, $env:TEMP, "$env:SystemRoot\Temp") | Where-Object { $_ }
     $normDir = $ScriptDir.TrimEnd('\') + '\'
     foreach ($pfx in $unsafePrefixes) {
@@ -2972,42 +3551,44 @@ function Test-AdminAndLaunchDir {
         # for Authenticated Users, so the folder and script permissions are read too.
         foreach ($p in @($ScriptPath, $ScriptDir)) {
             if ([string]::IsNullOrWhiteSpace($p)) { continue }
-            $why = Get-UserWritableReason -Path $p
+            $why = Get-RtUserWritableReason -Path $p
             if ($why) {
                 $script:UnsafeDir = $true
-                Write-Log "  [INFO] $why"
+                Write-RtLog "  [INFO] $why"
                 break
             }
         }
     }
     if ($script:UnsafeDir) {
-        Write-Log "  [WARN] Standard users can write to `"$ScriptDir`"."
-        Write-Log '         An admin-only folder (for example C:\ProgramData\Scripts) is safer.'
-        $ans = Read-TimedYesNo -Prompt 'Run from this folder anyway?' -Label 'Launch folder' -TimeoutSeconds 90 -Default 'N'
+        Write-RtLog "  [WARN] Standard users can write to `"$ScriptDir`"."
+        Write-RtLog '         An admin-only folder (for example C:\ProgramData\Scripts) is safer.'
+        $ans = Read-RtTimedYesNo -Prompt 'Run from this folder anyway?' -Label 'Launch folder' -TimeoutSeconds 90 -Default 'N'
         if ($ans -ne 'Y') {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 '[STOPPED] The script was started from a folder that standard users can write to.',
                 "Location: $ScriptDir",
                 'Move it to an administrator-only folder and run it again.'
             )
         }
-        Write-Log "  [INFO] Continuing; logs go to $env:SystemRoot\Logs."
+        Write-RtLog '  [INFO] Continuing without a log file (logs are written only next to the script).'
     } else {
-        Write-Log "  [PASS] Standard users cannot change `"$ScriptDir`" or the script."
+        Write-RtLog "  [PASS] Standard users cannot change `"$ScriptDir`" or the script."
     }
 
-    Initialize-SessionLog
+    Initialize-RtSessionLog
     $g = $script:Guards
     if ($g) {
         $qe = if ($g.QuickEditOff) { 'QuickEdit off (a stray click cannot pause the run)' } else { 'QuickEdit unchanged' }
         $sl = if ($g.SleepGuard) { 'sleep blocked while running' } else { 'sleep not blocked' }
         $ns = if ($g.NoScroll) { 'no-scroll screen on (full output is replayed at the end)' } else { 'normal scrolling' }
-        Write-Log "[Console] $($g.Host): $qe, $sl, $ns."
+        Write-RtLog "[Console] $($g.Host): $qe, $sl, $ns."
     }
 }
+# <<< MODULE modular/steps/01_check_admin_dir.cmd
 
-function Get-InstalledOsInfo {
-    Write-Log '[System Info] Reading the installed Windows edition, build and memory...'
+# >>> MODULE modular/steps/02_os_info.cmd
+function Get-RtInstalledOsInfo {
+    Write-RtLog '[System Info] Reading the installed Windows edition, build and memory...'
     $os = Get-ToolkitOsInfo
     $osCim = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue
     $caption = "$(Get-ToolkitSafeProperty $osCim 'Caption')".Trim()
@@ -3021,132 +3602,138 @@ function Get-InstalledOsInfo {
     $script:OsType     = "$($os.InstallationType)"
     $script:OsFamily   = if ($os.Family -eq 'Windows Server') { 'Windows Server' } elseif ($script:OsBuildInt -ge 22000) { 'Windows 11' } else { 'Windows 10' }
 
-    Write-Log "  OS family        : $($script:OsFamily)"
-    Write-Log "  OS name          : $($script:OsName)"
-    Write-Log "  EditionID        : $($script:OsEdition)"
-    Write-Log "  Version          : $($script:OsVersion)"
-    Write-Log "  Build            : $($os.FullBuild) ($($os.Architecture))"
-    Write-Log "  InstallationType : $($script:OsType)"
+    Write-RtLog "  OS family        : $($script:OsFamily)"
+    Write-RtLog "  OS name          : $($script:OsName)"
+    Write-RtLog "  EditionID        : $($script:OsEdition)"
+    Write-RtLog "  Version          : $($script:OsVersion)"
+    Write-RtLog "  Build            : $($os.FullBuild) ($($os.Architecture))"
+    Write-RtLog "  InstallationType : $($script:OsType)"
     if ($script:OsFamily -eq 'Windows Server') {
-        Write-Log '  [NOTE] Windows Server detected. The toolkit is written for Windows 10 and 11 clients; the DISM and SFC steps are the same.'
+        Write-RtLog '  [NOTE] Windows Server detected. The toolkit is written for Windows 10 and 11 clients; the DISM and SFC steps are the same.'
     }
     if ($script:OsEdition -match 'Enterprise|Education|IoT') {
-        Write-Log "  [NOTE] $($script:OsEdition): consumer Home/Pro USB media does not contain this edition."
+        Write-RtLog "  [NOTE] $($script:OsEdition): consumer Home/Pro USB media does not contain this edition."
     }
     $mem = Test-ToolkitFreeMemory -MinimumMB 1024 -RecommendedMB 2048 -Purpose 'DISM and SFC'
-    Write-LogOnly "  Memory           : $($mem.Level) - $($mem.Message)"
+    Write-RtLogOnly "  Memory           : $($mem.Level) - $($mem.Message)"
 }
+# <<< MODULE modular/steps/02_os_info.cmd
 
-function Test-RuntimeAndLocks {
+# >>> MODULE modular/steps/03_check_runtime_locks.cmd
+function Test-RtRuntimeAndLocks {
     $osLabel = $script:OsFamily
-    Write-Log '[Check 2/11] Checking for Windows PE / WinRE and Safe Mode...'
+    Write-RtLog '[Check 2/11] Checking for Windows PE / WinRE and Safe Mode...'
     if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\MiniNT') {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             '[STOPPED] Windows PE / WinRE detected (MiniNT key present).',
             "DISM /Online does not work here (error 50). Boot into normal $osLabel and run it again."
         )
     }
     if (Test-Path -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Option') {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             '[STOPPED] Safe Mode detected.',
             "Windows cannot be repaired online in Safe Mode. Boot into normal $osLabel and run it again."
         )
     }
-    Write-Log '  [PASS] Normal Windows session.'
+    Write-RtLog '  [PASS] Normal Windows session.'
 
-    Write-Log '[Check 3/11] Checking for DISM, SFC or TiWorker already running...'
+    Write-RtLog '[Check 3/11] Checking for DISM, SFC or TiWorker already running...'
     if (Get-Process -Name 'dism' -ErrorAction SilentlyContinue) {
-        Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] Another DISM process is running.', 'Wait for it to finish, then run this script again.')
+        Show-RtNotice -ExitCode 2 -Lines @('[STOPPED] Another DISM process is running.', 'Wait for it to finish, then run this script again.')
     }
     if (Get-Process -Name 'sfc' -ErrorAction SilentlyContinue) {
-        Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] Another SFC scan is running.', 'Wait for it to finish, then run this script again.')
+        Show-RtNotice -ExitCode 2 -Lines @('[STOPPED] Another SFC scan is running.', 'Wait for it to finish, then run this script again.')
     }
     if (-not (Get-Process -Name 'TiWorker' -ErrorAction SilentlyContinue)) {
-        Write-Log '  [PASS] No DISM, SFC or TiWorker process running.'
+        Write-RtLog '  [PASS] No DISM, SFC or TiWorker process running.'
         return
     }
-    Write-Log '  [WARN] TiWorker.exe (Windows Modules Installer Worker) is running; Windows Update may be installing something.'
-    $ok = Confirm-RiskyStep -Word 'CONTINUE' -Prompt 'Run the repair while Windows servicing is busy?' -Details @(
+    Write-RtLog '  [WARN] TiWorker.exe (Windows Modules Installer Worker) is running; Windows Update may be installing something.'
+    $ok = Confirm-RtRiskyStep -Word 'CONTINUE' -Prompt 'Run the repair while Windows servicing is busy?' -Details @(
         'DISM and Windows Update both lock the component store. Running both can make DISM fail.',
         'Safer: let Windows Update finish, restart if it asks, then run this script.'
     )
     if (-not $ok) {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             '[STOPPED] Windows Modules Installer Worker (TiWorker.exe) is busy.',
             'Let Windows Update finish (and restart if it asks), then run this script again.'
         )
     }
 }
+# <<< MODULE modular/steps/03_check_runtime_locks.cmd
 
-function Test-DiskAndReboot {
-    Write-Log "[Check 4/11] Checking the NTFS dirty bit on $env:SystemDrive..."
+# >>> MODULE modular/steps/04_check_disk_reboot.cmd
+function Test-RtDiskAndReboot {
+    Write-RtLog "[Check 4/11] Checking the NTFS dirty bit on $env:SystemDrive..."
     $fsOut = & "$script:SysDir\fsutil.exe" dirty query $env:SystemDrive 2>&1
-    Write-LogOnly "  [fsutil] $($fsOut -join ' ')"
+    Write-RtLogOnly "  [fsutil] $($fsOut -join ' ')"
     $vol      = Get-CimInstance -ClassName Win32_Volume -Filter "DriveLetter='$env:SystemDrive'" -ErrorAction SilentlyContinue
     $dirtyVal = Get-ToolkitSafeProperty $vol 'DirtyBitSet' $null
 
     if ($null -eq $dirtyVal) {
-        Write-Log "  [WARN] Win32_Volume did not return DirtyBitSet for $env:SystemDrive. fsutil said: $($fsOut -join ' ')"
-        $ans = Read-TimedYesNo -Prompt 'The dirty bit could not be confirmed. Continue anyway?' -Label 'Dirty bit unknown' -TimeoutSeconds 90 -Default 'N'
+        Write-RtLog "  [WARN] Win32_Volume did not return DirtyBitSet for $env:SystemDrive. fsutil said: $($fsOut -join ' ')"
+        $ans = Read-RtTimedYesNo -Prompt 'The dirty bit could not be confirmed. Continue anyway?' -Label 'Dirty bit unknown' -TimeoutSeconds 90 -Default 'N'
         if ($ans -ne 'Y') {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 "[STOPPED] Could not confirm the file system state of $env:SystemDrive.",
                 "Check 'fsutil dirty query $env:SystemDrive' and WMI health, then run the script again."
             )
         }
     } elseif ($dirtyVal -eq $true) {
-        Write-Log "  [WARN] $env:SystemDrive is marked dirty: the file system needs chkdsk before servicing."
-        $ok = Confirm-RiskyStep -Word 'CONTINUE' -Prompt "Run DISM and SFC even though $env:SystemDrive needs chkdsk?" -Details @(
+        Write-RtLog "  [WARN] $env:SystemDrive is marked dirty: the file system needs chkdsk before servicing."
+        $ok = Confirm-RtRiskyStep -Word 'CONTINUE' -Prompt "Run DISM and SFC even though $env:SystemDrive needs chkdsk?" -Details @(
             'Servicing a damaged file system can make the damage worse.',
             "Safer: run chkdsk $env:SystemDrive /f, restart, then run this script."
         )
         if (-not $ok) {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 "[STOPPED] $env:SystemDrive is marked dirty. Repair the file system first.",
                 "Run: chkdsk $env:SystemDrive /f   then restart, then run this script again."
             )
         }
     } else {
-        Write-Log "  [PASS] $env:SystemDrive is clean."
+        Write-RtLog "  [PASS] $env:SystemDrive is clean."
     }
 
-    Write-Log '[Check 5/11] Checking for a pending servicing restart...'
+    Write-RtLog '[Check 5/11] Checking for a pending servicing restart...'
     $pending = Get-ToolkitPendingReboot
     if ($pending.PendingFileRenameCount -gt 0) {
-        Write-LogOnly "  [INFO] PendingFileRenameOperations has $($pending.PendingFileRenameCount) entries (not treated as a pending restart; many installers leave them)."
+        Write-RtLogOnly "  [INFO] PendingFileRenameOperations has $($pending.PendingFileRenameCount) entries (not treated as a pending restart; many installers leave them)."
     }
     if (-not $pending.RebootPending) {
-        Write-Log '  [PASS] No pending servicing restart.'
+        Write-RtLog '  [PASS] No pending servicing restart.'
         return
     }
-    foreach ($reason in $pending.Reasons) { Write-Log "  [WARN] Pending restart: $reason" }
-    Write-Log '  A pending restart can make DISM fail or undo its work. Restarting first is recommended.'
-    if (Request-Restart -Reason 'A servicing restart is pending') {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+    foreach ($reason in $pending.Reasons) { Write-RtLog "  [WARN] Pending restart: $reason" }
+    Write-RtLog '  A pending restart can make DISM fail or undo its work. Restarting first is recommended.'
+    if (Request-RtRestart -Reason 'A servicing restart is pending') {
+        Show-RtNotice -ExitCode 2 -Lines @(
             '[STOPPED] A restart is scheduled to finish pending servicing.',
             'Run this script again after the PC restarts.'
         )
     }
-    $ans = Read-TimedYesNo -Prompt 'Continue without restarting?' -Label 'Pending restart' -TimeoutSeconds 60 -Default 'N'
+    $ans = Read-RtTimedYesNo -Prompt 'Continue without restarting?' -Label 'Pending restart' -TimeoutSeconds 60 -Default 'N'
     if ($ans -ne 'Y') {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             '[STOPPED] A servicing restart is pending.',
             'Restart the PC, then run this script again.'
         )
     }
-    Write-Log '  [INFO] Continuing with a restart pending (your choice).'
+    Write-RtLog '  [INFO] Continuing with a restart pending (your choice).'
 }
+# <<< MODULE modular/steps/04_check_disk_reboot.cmd
 
-function Find-LocalMediaCandidate {
+# >>> MODULE modular/steps/05_discover_media.cmd
+function Find-RtLocalMediaCandidate {
     $foundMedia = $null; $foundType = $null; $foundSwm = $null; $swmPattern = $null
     $archSub = if ([Environment]::Is64BitOperatingSystem) { 'x64' } else { 'x86' }
     foreach ($drv in ([IO.DriveInfo]::GetDrives() | Where-Object { $_.Name -match '^[D-Z]:\\$' })) {
         $ltr = $drv.Name.Substring(0,2)
         if (-not $drv.IsReady) {
-            Write-LogOnly "  [Drive] $ltr ($($drv.DriveType), not ready)"
+            Write-RtLogOnly "  [Drive] $ltr ($($drv.DriveType), not ready)"
             continue
         }
-        Write-LogOnly "  [Drive] $ltr ($($drv.DriveType), $($drv.DriveFormat))"
+        Write-RtLogOnly "  [Drive] $ltr ($($drv.DriveType), $($drv.DriveFormat))"
         if ($foundMedia) { continue }
 
         foreach ($cand in @(
@@ -3158,7 +3745,7 @@ function Find-LocalMediaCandidate {
             if (Test-Path -LiteralPath $cand.Path) {
                 $foundMedia = $cand.Path
                 $foundType  = $cand.Type
-                Write-Log "    [FOUND] $($cand.Path)"
+                Write-RtLog "    [FOUND] $($cand.Path)"
                 break
             }
         }
@@ -3168,7 +3755,7 @@ function Find-LocalMediaCandidate {
             if (Test-Path -LiteralPath $swm) {
                 $foundSwm   = $swm
                 $swmPattern = Join-Path ([IO.Path]::GetDirectoryName($swm)) 'install*.swm'
-                Write-Log "    [FOUND] Split image $swm"
+                Write-RtLog "    [FOUND] Split image $swm"
                 break
             }
         }
@@ -3181,39 +3768,39 @@ function Find-LocalMediaCandidate {
     }
 }
 
-function Resolve-RepairSource {
+function Resolve-RtSource {
     $osLabel = $script:OsFamily
-    Write-Log "[Check 6/11] Looking for $osLabel USB or mounted ISO media on drives D: to Z:..."
-    $scan         = Find-LocalMediaCandidate
+    Write-RtLog "[Check 6/11] Looking for $osLabel USB or mounted ISO media on drives D: to Z:..."
+    $scan         = Find-RtLocalMediaCandidate
     $selectedFile = $null
     $isSplitSwm   = $false
 
     if ($scan.MediaPath) {
-        $ans = Read-TimedYesNo -Prompt "Use $($scan.MediaPath) as the repair source instead of Windows Update?" -Label 'Local media' -TimeoutSeconds 90 -Default 'N'
+        $ans = Read-RtTimedYesNo -Prompt "Use $($scan.MediaPath) as the repair source instead of Windows Update?" -Label 'Local media' -TimeoutSeconds 90 -Default 'N'
         if ($ans -eq 'Y') { $selectedFile = $scan.MediaPath }
-        elseif ($ans -eq 'CANCEL') { Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] Cancelled while choosing the repair source.') }
+        elseif ($ans -eq 'CANCEL') { Show-RtNotice -ExitCode 2 -Lines @('[STOPPED] Cancelled while choosing the repair source.') }
     } elseif ($scan.SwmPath) {
-        $ans = Read-TimedYesNo -Prompt "Export one edition from the split image $($scan.SwmPath) to a temporary file on $env:SystemDrive and use it?" -Label 'Split image' -TimeoutSeconds 90 -Default 'N'
+        $ans = Read-RtTimedYesNo -Prompt "Export one edition from the split image $($scan.SwmPath) to a temporary file on $env:SystemDrive and use it?" -Label 'Split image' -TimeoutSeconds 90 -Default 'N'
         if ($ans -eq 'Y') { $selectedFile = $scan.SwmPath; $isSplitSwm = $true }
-        elseif ($ans -eq 'CANCEL') { Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] Cancelled while choosing the repair source.') }
+        elseif ($ans -eq 'CANCEL') { Show-RtNotice -ExitCode 2 -Lines @('[STOPPED] Cancelled while choosing the repair source.') }
     } else {
-        Write-Log '  [PASS] No install media found; Windows Update will be the repair source.'
+        Write-RtLog '  [PASS] No install media found; Windows Update will be the repair source.'
     }
 
     if (-not $selectedFile) {
         return [PSCustomObject]@{ UseLocalMedia = $false; DismSourceArg = $null }
     }
 
-    $images = @(Get-WindowsImageCompat -ImagePath $selectedFile)
+    $images = @(Get-RtWindowsImageCompat -ImagePath $selectedFile)
     if ($images.Count -eq 0) {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             "[STOPPED] DISM listed no editions in $selectedFile.",
             "Check the media with: dism /Get-WimInfo /WimFile:`"$selectedFile`"",
             'Use other media, or run again without media to use Windows Update.'
         )
     }
     foreach ($img in $images) {
-        Write-Log ('    Index {0}: {1}' -f $img.ImageIndex, $img.ImageName)
+        Write-RtLog ('    Index {0}: {1}' -f $img.ImageIndex, $img.ImageName)
     }
 
     $matchPattern = switch ($script:OsEdition) {
@@ -3241,23 +3828,23 @@ function Resolve-RepairSource {
         $matchedImg = $images | Where-Object { $_.ImageName -match "($matchPattern)" } | Select-Object -First 1
     }
     if ($matchedImg) { $defaultIdx = [int]$matchedImg.ImageIndex }
-    Write-Log "  [Match] Suggested index for $($script:OsEdition): $defaultIdx"
+    Write-RtLog "  [Match] Suggested index for $($script:OsEdition): $defaultIdx"
 
     $validIndices = @($images | ForEach-Object { [int]$_.ImageIndex })
-    $chosenIdx    = Read-TimedIndex -Prompt 'Index of the edition that matches this PC' -Label 'Image index' -ValidIndices $validIndices -DefaultIndex $defaultIdx -TimeoutSeconds 90
+    $chosenIdx    = Read-RtTimedIndex -Prompt 'Index of the edition that matches this PC' -Label 'Image index' -ValidIndices $validIndices -DefaultIndex $defaultIdx -TimeoutSeconds 90
     if ($chosenIdx -lt 0) {
-        Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] Cancelled while choosing the image index.')
+        Show-RtNotice -ExitCode 2 -Lines @('[STOPPED] Cancelled while choosing the image index.')
     }
     if ($validIndices -notcontains $chosenIdx) {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             "[STOPPED] Index $chosenIdx is not in this image.",
             "Valid indexes: $($validIndices -join ', '). Run the script again and pick one of them."
         )
     }
 
-    $detail  = Get-WindowsImageCompat -ImagePath $selectedFile -Index $chosenIdx
+    $detail  = Get-RtWindowsImageCompat -ImagePath $selectedFile -Index $chosenIdx
     $spBuild = Get-ToolkitSafeProperty $detail 'SPBuild' 'N/A'
-    Write-Log "  [Selected] Index $($detail.ImageIndex): $($detail.ImageName), version $($detail.Version), service pack build $spBuild"
+    Write-RtLog "  [Selected] Index $($detail.ImageIndex): $($detail.ImageName), version $($detail.Version), service pack build $spBuild"
 
     $osBuildInt    = $script:OsBuildInt
     $mediaBuildInt = 0
@@ -3278,33 +3865,33 @@ function Resolve-RepairSource {
     }
 
     if ($sharedEnablement) {
-        Write-Log "  [INFO] Media build $mediaBuildInt and installed build $osBuildInt share one servicing branch (enablement package)."
-        Write-Log '         If DISM still reports 0x800F081F, the media is older than the installed updates: use newer media or Windows Update.'
+        Write-RtLog "  [INFO] Media build $mediaBuildInt and installed build $osBuildInt share one servicing branch (enablement package)."
+        Write-RtLog '         If DISM still reports 0x800F081F, the media is older than the installed updates: use newer media or Windows Update.'
     }
 
     $mismatch = $false
     if ($buildDiffers) {
         $mismatch = $true
-        Write-Log "  [WARN] Media version $($detail.Version) does not match installed build $($script:OsBuild)."
+        Write-RtLog "  [WARN] Media version $($detail.Version) does not match installed build $($script:OsBuild)."
         if (($osBuildInt -ge 22000 -and $mediaBuildInt -gt 0 -and $mediaBuildInt -lt 22000) -or ($osBuildInt -gt 0 -and $osBuildInt -lt 22000 -and $mediaBuildInt -ge 22000)) {
-            Write-Log '  [WARN] The media and the installed system are different Windows generations (Windows 10 and Windows 11).'
+            Write-RtLog '  [WARN] The media and the installed system are different Windows generations (Windows 10 and Windows 11).'
         }
     }
     if ($osBuildInt -ge 26100) {
-        Write-Log '  [NOTE] Windows 11 24H2 and later use checkpoint cumulative updates; media older than the installed update level can fail with 0x800F081F or 0x800F0915.'
+        Write-RtLog '  [NOTE] Windows 11 24H2 and later use checkpoint cumulative updates; media older than the installed update level can fail with 0x800F081F or 0x800F0915.'
     }
     if ($script:OsEdition -match 'Enterprise|Education|IoT' -and $detail.ImageName -notmatch 'Enterprise|Education|Business|IoT') {
         $mismatch = $true
-        Write-Log "  [WARN] Installed edition $($script:OsEdition) is not in the selected image ($($detail.ImageName))."
+        Write-RtLog "  [WARN] Installed edition $($script:OsEdition) is not in the selected image ($($detail.ImageName))."
     }
     if ($mismatch) {
-        $ok = Confirm-RiskyStep -Word 'CONTINUE' -Prompt 'Repair from media that does not match this PC?' -Details @(
+        $ok = Confirm-RtRiskyStep -Word 'CONTINUE' -Prompt 'Repair from media that does not match this PC?' -Details @(
             "Installed: $($script:OsName) ($($script:OsEdition), build $($script:OsBuild))",
             "Selected : $($detail.ImageName) (version $($detail.Version))",
             'Mismatched media usually fails with 0x800F081F and can install wrong file versions.'
         )
         if (-not $ok) {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 '[STOPPED] The selected media does not match the installed Windows.',
                 "Use matching $osLabel media, or run again without media to use Windows Update."
             )
@@ -3317,15 +3904,15 @@ function Resolve-RepairSource {
             Where-Object { -not $_.PSIsContainer -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } |
             ForEach-Object {
                 Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
-                if (-not (Test-Path -LiteralPath $_.FullName)) { Write-Log "  [Cleanup] Removed a temporary image left by an earlier run: $($_.FullName)" }
+                if (-not (Test-Path -LiteralPath $_.FullName)) { Write-RtLog "  [Cleanup] Removed a temporary image left by an earlier run: $($_.FullName)" }
             }
         $sysDriveLtr = $env:SystemDrive.Substring(0,1)
         $freeGb      = [int][Math]::Floor((Get-PSDrive -Name $sysDriveLtr -PSProvider FileSystem).Free / 1GB)
-        Write-Log "  [Disk] $freeGb GB free on $env:SystemDrive (8 GB recommended for the export)."
+        Write-RtLog "  [Disk] $freeGb GB free on $env:SystemDrive (8 GB recommended for the export)."
         if ($freeGb -lt 8) {
-            $ans = Read-TimedYesNo -Prompt "Only $freeGb GB free for the temporary image. Continue anyway?" -Label 'Low space for export' -TimeoutSeconds 90 -Default 'N'
+            $ans = Read-RtTimedYesNo -Prompt "Only $freeGb GB free for the temporary image. Continue anyway?" -Label 'Low space for export' -TimeoutSeconds 90 -Default 'N'
             if ($ans -ne 'Y') {
-                Show-RepairNotice -ExitCode 2 -Lines @(
+                Show-RtNotice -ExitCode 2 -Lines @(
                     "[STOPPED] Not enough free space ($freeGb GB) to export the split image.",
                     "Free at least 8 GB on $env:SystemDrive, or run again without media to use Windows Update."
                 )
@@ -3335,18 +3922,20 @@ function Resolve-RepairSource {
         # file left by an earlier run would shift the exported edition off index 1.
         $script:TempWim = Join-Path "$env:SystemRoot\Temp" ('dism_usb_source_{0}.wim' -f [Guid]::NewGuid().ToString('N'))
         $exportArgs = '/English /Export-Image /SourceImageFile:"{0}" /SWMFile:"{1}" /SourceIndex:{2} /DestinationImageFile:"{3}" /CheckIntegrity' -f $selectedFile, $scan.SwmPattern, $chosenIdx, $script:TempWim
-        $exp = Invoke-NativeTool -FilePath "$script:SysDir\dism.exe" -Arguments $exportArgs -Activity 'Exporting the split image'
-        if ($exp.ExitCode -ne 0) { Invoke-DismFailure -Code $exp.ExitCode }
+        $exp = Invoke-RtNativeTool -FilePath "$script:SysDir\dism.exe" -Arguments $exportArgs -Activity 'Exporting the split image'
+        if ($exp.ExitCode -ne 0) { Invoke-RtDismFailure -Code $exp.ExitCode }
         $dismSourceArg = "/Source:WIM:$($script:TempWim):1"
     } else {
         $dismSourceArg = "/Source:$($scan.MediaType):${selectedFile}:${chosenIdx}"
     }
 
-    Write-Log "  [PASS] Repair source: $dismSourceArg /LimitAccess"
+    Write-RtLog "  [PASS] Repair source: $dismSourceArg /LimitAccess"
     return [PSCustomObject]@{ UseLocalMedia = $true; DismSourceArg = $dismSourceArg }
 }
+# <<< MODULE modular/steps/05_discover_media.cmd
 
-function Get-ServiceStartTypeCompat {
+# >>> MODULE modular/steps/06_check_services.cmd
+function Get-RtServiceStartTypeCompat {
     param($ServiceObj, [Parameter(Mandatory)][string]$ServiceName)
     $st = Get-ToolkitSafeProperty $ServiceObj 'StartType' ''
     if ("$st" -ne '') { return "$st" }
@@ -3368,19 +3957,19 @@ function Get-ServiceStartTypeCompat {
     return 'Missing'
 }
 
-function Test-ServicingServices {
+function Test-RtServicingServices {
     param([bool]$UseLocalMedia)
     $osLabel = $script:OsFamily
-    Write-Log '[Check 7/11] Checking the servicing services...'
+    Write-RtLog '[Check 7/11] Checking the servicing services...'
     $svcNames = @('TrustedInstaller', 'CryptSvc')
     if (-not $UseLocalMedia) { $svcNames += @('wuauserv', 'BITS') }
     foreach ($svcName in $svcNames) {
         $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
-        $st  = Get-ServiceStartTypeCompat -ServiceObj $svc -ServiceName $svcName
+        $st  = Get-RtServiceStartTypeCompat -ServiceObj $svc -ServiceName $svcName
         $ss  = Get-ToolkitSafeProperty $svc 'Status' 'Missing'
-        Write-Log "  [$svcName] StartType=$st Status=$ss"
+        Write-RtLog "  [$svcName] StartType=$st Status=$ss"
         if (-not $svc -or $st -eq 'Disabled') {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 "[STOPPED] The service '$svcName' is disabled or missing.",
                 "Set '$svcName' back to its default start type in services.msc, or attach matching $osLabel media.",
                 'Then run this script again.'
@@ -3388,51 +3977,53 @@ function Test-ServicingServices {
         }
     }
     if ($UseLocalMedia) {
-        Write-Log '  [PASS] Servicing services are enabled.'
+        Write-RtLog '  [PASS] Servicing services are enabled.'
         return
     }
     if ((Get-Service -Name 'wuauserv').Status -ne 'Running') {
-        Write-Log '  [INFO] Starting the Windows Update service (wuauserv)...'
+        Write-RtLog '  [INFO] Starting the Windows Update service (wuauserv)...'
         try { Start-Service -Name 'wuauserv' -ErrorAction Stop } catch {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 '[STOPPED] The Windows Update service (wuauserv) would not start.',
                 "Check Event Viewer (System log), or attach matching $osLabel media and run again."
             )
         }
     }
-    Write-Log '  [PASS] Servicing services are enabled and Windows Update is running.'
+    Write-RtLog '  [PASS] Servicing services are enabled and Windows Update is running.'
 }
+# <<< MODULE modular/steps/06_check_services.cmd
 
-function Test-WsusAndInternet {
+# >>> MODULE modular/steps/07_check_wsus_ncsi.cmd
+function Test-RtWsusAndInternet {
     param([bool]$UseLocalMedia)
     $osLabel = $script:OsFamily
     if ($UseLocalMedia) {
-        Write-Log '[Check 8/11] [SKIP] Local media in use; WSUS policy does not apply.'
-        Write-Log '[Check 9/11] [SKIP] Local media in use; internet check not needed.'
+        Write-RtLog '[Check 8/11] [SKIP] Local media in use; WSUS policy does not apply.'
+        Write-RtLog '[Check 9/11] [SKIP] Local media in use; internet check not needed.'
         return
     }
 
-    Write-Log '[Check 8/11] Checking WSUS policy (UseWUServer and RepairContentServerSource)...'
+    Write-RtLog '[Check 8/11] Checking WSUS policy (UseWUServer and RepairContentServerSource)...'
     $au    = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'UseWUServer' -ErrorAction SilentlyContinue
     $srv   = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Servicing' -Name 'RepairContentServerSource' -ErrorAction SilentlyContinue
     $useWu = Get-ToolkitSafeProperty $au 'UseWUServer' 0
     $rcss  = Get-ToolkitSafeProperty $srv 'RepairContentServerSource' 0
     if ($useWu -eq 1 -and $rcss -eq 2) {
-        Write-Log '  [PASS] WSUS is configured, and RepairContentServerSource=2 lets DISM download repair content from Windows Update.'
+        Write-RtLog '  [PASS] WSUS is configured, and RepairContentServerSource=2 lets DISM download repair content from Windows Update.'
     } elseif ($useWu -eq 1) {
-        Write-Log '  [WARN] WSUS is configured (UseWUServer=1) without RepairContentServerSource=2. DISM may fail with 0x800F081F or 0x800F0954.'
-        $ans = Read-TimedYesNo -Prompt 'Try the Windows Update repair anyway?' -Label 'WSUS policy' -TimeoutSeconds 90 -Default 'N'
+        Write-RtLog '  [WARN] WSUS is configured (UseWUServer=1) without RepairContentServerSource=2. DISM may fail with 0x800F081F or 0x800F0954.'
+        $ans = Read-RtTimedYesNo -Prompt 'Try the Windows Update repair anyway?' -Label 'WSUS policy' -TimeoutSeconds 90 -Default 'N'
         if ($ans -ne 'Y') {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 '[STOPPED] WSUS policy would likely block the repair download.',
                 "Attach matching $osLabel media and run again, or enable the Group Policy 'Specify settings for optional component installation and component repair'."
             )
         }
     } else {
-        Write-Log '  [PASS] No WSUS redirect.'
+        Write-RtLog '  [PASS] No WSUS redirect.'
     }
 
-    Write-Log '[Check 9/11] Checking internet access to Microsoft (NCSI test endpoints)...'
+    Write-RtLog '[Check 9/11] Checking internet access to Microsoft (NCSI test endpoints)...'
     $ncsiOk      = $false
     $ncsiMatched = ''
     # Invoke-WebRequest in Windows PowerShell 5.1 draws its own progress bar; keep it off the screen.
@@ -3451,129 +4042,137 @@ function Test-WsusAndInternet {
         } catch {}
     }
     if ($ncsiOk) {
-        Write-Log "  [PASS] Reached $ncsiMatched."
+        Write-RtLog "  [PASS] Reached $ncsiMatched."
         return
     }
-    Write-Log '  [WARN] Could not reach the Microsoft test endpoints (offline, proxy, or captive portal).'
-    $ans = Read-TimedYesNo -Prompt 'Continue without confirmed internet access?' -Label 'Internet access' -TimeoutSeconds 90 -Default 'N'
+    Write-RtLog '  [WARN] Could not reach the Microsoft test endpoints (offline, proxy, or captive portal).'
+    $ans = Read-RtTimedYesNo -Prompt 'Continue without confirmed internet access?' -Label 'Internet access' -TimeoutSeconds 90 -Default 'N'
     if ($ans -ne 'Y') {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             '[STOPPED] No confirmed connection to Microsoft.',
             "Check internet, proxy and firewall access, or attach matching $osLabel media and run again."
         )
     }
 }
+# <<< MODULE modular/steps/07_check_wsus_ncsi.cmd
 
-function Test-PowerAndDisk {
-    Write-Log '[Check 10/11] Checking the power source...'
+# >>> MODULE modular/steps/08_check_power_disk.cmd
+function Test-RtPowerAndDisk {
+    Write-RtLog '[Check 10/11] Checking the power source...'
     $power = Get-ToolkitPowerSource
-    Write-LogOnly "  [Power] $($power.State) via $($power.Source): $($power.Detail)"
+    Write-RtLogOnly "  [Power] $($power.State) via $($power.Source): $($power.Detail)"
     if ($power.State -eq 'OnBattery') {
         $chargeText = if ($power.ChargePercent -ge 0) { " ($($power.ChargePercent)% charged)" } else { '' }
-        Write-Log "  [WARN] Running on battery$chargeText."
-        $ok = Confirm-RiskyStep -Word 'CONTINUE' -Prompt 'Run the repair on battery power?' -Details @(
+        Write-RtLog "  [WARN] Running on battery$chargeText."
+        $ok = Confirm-RtRiskyStep -Word 'CONTINUE' -Prompt 'Run the repair on battery power?' -Details @(
             'If the battery runs out while DISM or SFC is writing system files, Windows can be left damaged.',
             'Safer: plug in the charger first.'
         )
         if (-not $ok) {
-            Show-RepairNotice -ExitCode 2 -Lines @('[STOPPED] The PC is on battery power.', 'Plug in the charger and run the script again.')
+            Show-RtNotice -ExitCode 2 -Lines @('[STOPPED] The PC is on battery power.', 'Plug in the charger and run the script again.')
         }
     } elseif ($power.State -eq 'Unknown') {
-        Write-Log "  [WARN] Power source unknown: $($power.Detail) Keep the PC plugged in during the repair."
+        Write-RtLog "  [WARN] Power source unknown: $($power.Detail) Keep the PC plugged in during the repair."
     } else {
-        Write-Log "  [PASS] $($power.Detail)"
+        Write-RtLog "  [PASS] $($power.Detail)"
     }
 
-    Write-Log "[Check 11/11] Checking free space on $env:SystemDrive (5 GB minimum)..."
+    Write-RtLog "[Check 11/11] Checking free space on $env:SystemDrive (5 GB minimum)..."
     $driveLtr = $env:SystemDrive.Substring(0,1)
     $freeGb   = [int][Math]::Floor((Get-PSDrive -Name $driveLtr -PSProvider FileSystem).Free / 1GB)
     if ($freeGb -ge 5) {
-        Write-Log "  [PASS] $freeGb GB free on $env:SystemDrive."
+        Write-RtLog "  [PASS] $freeGb GB free on $env:SystemDrive."
         return
     }
 
-    Write-Log "  [WARN] Only $freeGb GB free on $env:SystemDrive."
-    $ok = Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Run DISM component store cleanup to free space?' -Details @(
+    Write-RtLog "  [WARN] Only $freeGb GB free on $env:SystemDrive."
+    $ok = Confirm-RtRiskyStep -Word 'REPAIR' -Prompt 'Run DISM component store cleanup to free space?' -Details @(
         'Cleanup (StartComponentCleanup) permanently removes superseded update files.',
         'Updates installed before the cleanup can no longer be uninstalled.'
     )
     if ($ok) {
-        [void](Invoke-DismImageOp -Operation 'AnalyzeComponentStore')
-        $cln = Invoke-DismImageOp -Operation 'StartComponentCleanup'
-        if ($cln.RestartNeeded) { Write-Log '  [INFO] Windows wants a restart to finish the cleanup; it is offered at the end.' }
+        [void](Invoke-RtDismImageOp -Operation 'AnalyzeComponentStore')
+        $cln = Invoke-RtDismImageOp -Operation 'StartComponentCleanup'
+        if ($cln.RestartNeeded) { Write-RtLog '  [INFO] Windows wants a restart to finish the cleanup; it is offered at the end.' }
         $freeGb = [int][Math]::Floor((Get-PSDrive -Name $driveLtr -PSProvider FileSystem).Free / 1GB)
-        Write-Log "  [INFO] $freeGb GB free on $env:SystemDrive after cleanup."
+        Write-RtLog "  [INFO] $freeGb GB free on $env:SystemDrive after cleanup."
         if ($freeGb -ge 5) { return }
     }
-    $cont = Read-TimedYesNo -Prompt "Continue with only $freeGb GB free?" -Label 'Low disk space' -TimeoutSeconds 90 -Default 'N'
+    $cont = Read-RtTimedYesNo -Prompt "Continue with only $freeGb GB free?" -Label 'Low disk space' -TimeoutSeconds 90 -Default 'N'
     if ($cont -ne 'Y') {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             "[STOPPED] Only $freeGb GB free on $env:SystemDrive.",
             "Free at least 5 GB on $env:SystemDrive and run the script again."
         )
     }
 }
+# <<< MODULE modular/steps/08_check_power_disk.cmd
 
-function Invoke-HealthScan {
-    Start-RepairStage -Index 4 -Name 'DISM CheckHealth'
-    $chRes = Invoke-DismImageOp -Operation 'CheckHealth'
-    Complete-RepairStage -Result "Component store: $($chRes.ImageHealthState)"
+# >>> MODULE modular/steps/09_dism_health_scan.cmd
+function Invoke-RtHealthScan {
+    Start-RtStage -Index 4 -Name 'DISM CheckHealth'
+    $chRes = Invoke-RtDismImageOp -Operation 'CheckHealth'
+    Complete-RtStage -Result "Component store: $($chRes.ImageHealthState)"
 
-    Wait-SkippableSeconds -Seconds 10 -NextStepLabel 'DISM ScanHealth'
-    Start-RepairStage -Index 5 -Name 'DISM ScanHealth'
-    Write-Log '  ScanHealth reads the whole component store. It often takes 5 to 20 minutes.'
-    $scRes = Invoke-DismImageOp -Operation 'ScanHealth'
-    Complete-RepairStage -Result "Component store: $($scRes.ImageHealthState)"
+    Wait-RtSkippableSeconds -Seconds 10 -NextStepLabel 'DISM ScanHealth'
+    Start-RtStage -Index 5 -Name 'DISM ScanHealth'
+    Write-RtLog '  ScanHealth reads the whole component store. It often takes 5 to 20 minutes.'
+    $scRes = Invoke-RtDismImageOp -Operation 'ScanHealth'
+    Complete-RtStage -Result "Component store: $($scRes.ImageHealthState)"
 
     if ($scRes.ImageHealthState -eq 'Healthy') {
-        Write-Log '[PASS] ScanHealth found no component store corruption.'
-        $ok = Confirm-RiskyStep -Word 'REPAIR' -Prompt 'No corruption was found. Run DISM RestoreHealth and sfc /scannow anyway?' -Details @(
+        Write-RtLog '[PASS] ScanHealth found no component store corruption.'
+        $ok = Confirm-RtRiskyStep -Word 'REPAIR' -Prompt 'No corruption was found. Run DISM RestoreHealth and sfc /scannow anyway?' -Details @(
             'Not needed in most cases. SFC can still find damaged files that DISM does not check.',
             'Leave this empty (or wait) to finish now without changing anything.'
         )
         if (-not $ok) {
-            Write-Log '[DONE] No repairs were needed.'
+            Write-RtLog '[DONE] No repairs were needed.'
             return $false
         }
         return $true
     }
 
-    Write-Log "[WARN] ScanHealth result: $($scRes.ImageHealthState). A repair is recommended."
+    Write-RtLog "[WARN] ScanHealth result: $($scRes.ImageHealthState). A repair is recommended."
     if ($scRes.ImageHealthState -eq 'NonRepairable') {
-        Write-Log '  [WARN] DISM reports that the component store cannot be repaired. RestoreHealth may still fail;'
-        Write-Log '         if it does, an in-place repair upgrade (keeps files and apps) is the next step.'
+        Write-RtLog '  [WARN] DISM reports that the component store cannot be repaired. RestoreHealth may still fail;'
+        Write-RtLog '         if it does, an in-place repair upgrade (keeps files and apps) is the next step.'
     } elseif ($scRes.ImageHealthState -eq 'Unknown') {
-        Write-Log '  [INFO] The ScanHealth result text was not recognised; the full DISM output is in the session log.'
+        Write-RtLog '  [INFO] The ScanHealth result text was not recognised; the full DISM output is in the session log.'
     }
-    $ok = Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Repair Windows now with DISM RestoreHealth and sfc /scannow?' -Details @(
+    $ok = Confirm-RtRiskyStep -Word 'REPAIR' -Prompt 'Repair Windows now with DISM RestoreHealth and sfc /scannow?' -Details @(
         'DISM replaces damaged component store files; SFC then replaces damaged protected system files.',
         'This changes system files. It usually takes 15 to 60 minutes. Keep the PC plugged in.'
     )
     if (-not $ok) {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             "[STOPPED] ScanHealth reported '$($scRes.ImageHealthState)' and the repair was not confirmed.",
             'Run the script again and type REPAIR when asked. For unattended runs set TOOLKIT_CONFIRM=REPAIR first.'
         )
     }
     return $true
 }
+# <<< MODULE modular/steps/09_dism_health_scan.cmd
 
-function Invoke-RestoreHealth {
+# >>> MODULE modular/steps/10_dism_restore.cmd
+function Invoke-RtRestoreHealth {
     param(
         [bool]$UseLocalMedia,
         [string]$DismSourceArg
     )
-    Wait-SkippableSeconds -Seconds 10 -NextStepLabel 'DISM RestoreHealth'
+    Wait-RtSkippableSeconds -Seconds 10 -NextStepLabel 'DISM RestoreHealth'
     $rhMode = if ($UseLocalMedia) { 'local media' } else { 'Windows Update' }
-    Start-RepairStage -Index 6 -Name "DISM RestoreHealth ($rhMode)"
-    Write-Log '  RestoreHealth can stay on one percentage for several minutes. The live status line and the window title show it is still working.'
+    Start-RtStage -Index 6 -Name "DISM RestoreHealth ($rhMode)"
+    Write-RtLog '  RestoreHealth can stay on one percentage for several minutes. The live status line and the window title show it is still working.'
     $srcArgs = if ($UseLocalMedia) { "$DismSourceArg /LimitAccess" } else { '' }
-    $rhRes = Invoke-DismImageOp -Operation 'RestoreHealth' -SourceArgs $srcArgs
+    $rhRes = Invoke-RtDismImageOp -Operation 'RestoreHealth' -SourceArgs $srcArgs
     $rhNote = if ($rhRes.RestartNeeded) { 'Repaired; restart needed' } else { 'Repaired' }
-    Complete-RepairStage -Result $rhNote
+    Complete-RtStage -Result $rhNote
 }
+# <<< MODULE modular/steps/10_dism_restore.cmd
 
-function Get-SfcCbsSummary {
+# >>> MODULE modular/steps/11_sfc_finalize.cmd
+function Get-RtSfcCbsSummary {
     # Reads the [SR] lines that SFC wrote to CBS.log since -Since. CBS.log is always
     # English, so this works on every display language; sfc.exe's own console
     # output is translated and is only matched in English.
@@ -3621,12 +4220,12 @@ function Get-SfcCbsSummary {
     return [PSCustomObject]$r
 }
 
-function Invoke-SfcScan {
-    Wait-SkippableSeconds -Seconds 10 -NextStepLabel 'System File Checker'
-    Start-RepairStage -Index 7 -Name 'System File Checker (sfc /scannow)'
+function Invoke-RtSfcScan {
+    Wait-RtSkippableSeconds -Seconds 10 -NextStepLabel 'System File Checker'
+    Start-RtStage -Index 7 -Name 'System File Checker (sfc /scannow)'
     $sfcStart = Get-Date
-    $sfc = Invoke-NativeTool -FilePath "$script:SysDir\sfc.exe" -Arguments '/scannow' -Activity 'sfc /scannow'
-    $cbs = Get-SfcCbsSummary -Since $sfcStart
+    $sfc = Invoke-RtNativeTool -FilePath "$script:SysDir\sfc.exe" -Arguments '/scannow' -Activity 'sfc /scannow'
+    $cbs = Get-RtSfcCbsSummary -Since $sfcStart
     $joined = ($sfc.Lines -join "`n")
     $problem = $false
     if ($joined -match 'did not find any integrity violations') {
@@ -3652,41 +4251,101 @@ function Invoke-SfcScan {
         $outcome = "Finished with exit code $($sfc.ExitCode) (details in CBS.log)"
         $problem = $true
     }
-    Complete-RepairStage -Result $outcome
+    Complete-RtStage -Result $outcome
 
     if ($cbs.Found) {
-        Write-LogOnly ('[Info] CBS.log [SR] lines from this scan: {0} repaired, {1} could not be repaired. Last 15:' -f $cbs.Repaired, $cbs.CannotRepair)
-        @($cbs.Lines) | Select-Object -Last 15 | ForEach-Object { Write-LogOnly "  [CBS-SR] $_" }
+        Write-RtLogOnly ('[Info] CBS.log [SR] lines from this scan: {0} repaired, {1} could not be repaired. Last 15:' -f $cbs.Repaired, $cbs.CannotRepair)
+        @($cbs.Lines) | Select-Object -Last 15 | ForEach-Object { Write-RtLogOnly "  [CBS-SR] $_" }
     } else {
-        Write-LogOnly '[Info] No [SR] lines from this scan were found in CBS.log.'
+        Write-RtLogOnly '[Info] No [SR] lines from this scan were found in CBS.log.'
     }
     return [PSCustomObject]@{ Outcome = $outcome; Problem = $problem }
 }
 
-function Complete-RepairRun {
+function Complete-RtRun {
     param(
         [bool]$RepairsRan,
         $SfcResult = $null
     )
-    Write-RepairSummary
+    Write-RtSummary
     if ($script:RestartRequired) {
-        [void](Request-Restart -Reason 'Windows needs a restart to finish the repair')
+        [void](Request-RtRestart -Reason 'Windows needs a restart to finish the repair')
     } elseif ($RepairsRan) {
-        [void](Request-Restart -Reason 'A restart is recommended after repairs')
+        [void](Request-RtRestart -Reason 'A restart is recommended after repairs')
     }
     if ($null -ne $SfcResult -and $SfcResult.Problem) {
-        Show-RepairNotice -ExitCode 4 -Lines @(
+        Show-RtNotice -ExitCode 4 -Lines @(
             "[WARNING] System File Checker: $($SfcResult.Outcome).",
             "Step 1: Review the [SR] lines in $env:SystemRoot\Logs\CBS\CBS.log (the last 15 are in the session log).",
             "Step 2: Restart, run this script again, and if files still cannot be repaired use matching $($script:OsFamily) media or an in-place repair upgrade."
         )
     }
-    Write-Log '[DONE] Repair run finished.'
+    Write-RtLog '[DONE] Repair run finished.'
     $script:RunResult = 'Completed'
     $global:TOOLKIT_EXIT_CODE = 0
 }
+# <<< MODULE modular/steps/11_sfc_finalize.cmd
 
-function Get-ForwardSwitchArgs {
+# >>> MODULE modular/lib/entry.cmd
+function Test-RtDependencies {
+    # Shared dependency check (Toolkit-DependencyCheck). Stops with exit code 1 and an
+    # Action line when this PC cannot run the repair. Administrator is required.
+    $dep = Test-ToolkitDependencies -ToolName 'System Repair Toolkit' -MinimumBuild 10240 -Admin 'Required' `
+        -Commands @('Get-CimInstance') -OptionalCommands @('Get-BitLockerVolume', 'Get-Service') `
+        -Programs @('dism.exe', 'sfc.exe', 'reg.exe')
+    Write-ToolkitDependencyReport -Result $dep
+    if (-not $dep.Ok) {
+        Show-RtNotice -ExitCode 1 -Lines @(
+            '[STOPPED] This PC cannot run the repair. Follow the Action lines above.',
+            'Nothing was changed.'
+        )
+    }
+}
+
+function Invoke-RtChecks {
+    # Host entry: the read-only part of the run (dependency check and steps 1 to 3: pre-flight,
+    # repair source, services/network/power/disk space) without DISM or SFC. Never ends the
+    # process: a stop is returned as ExitCode and Result. The standalone script does not
+    # use this function; it runs the same steps inline.
+    $script:RtHosted   = $true
+    $script:RtStopCode = $null
+    $code = 0
+    $result = 'Passed'
+    $source = $null
+    try {
+        Test-RtDependencies
+        Start-RtStage -Index 1 -Name 'Pre-flight checks'
+        Test-RtAdminAndLaunchDir
+        Get-RtInstalledOsInfo
+        Test-RtRuntimeAndLocks
+        Test-RtDiskAndReboot
+        Complete-RtStage -Result 'Passed'
+        Start-RtStage -Index 2 -Name 'Repair source'
+        $source = Resolve-RtSource
+        Complete-RtStage -Result $(if ($source.UseLocalMedia) { 'Local media' } else { 'Windows Update' })
+        Start-RtStage -Index 3 -Name 'Services, network, power and disk space'
+        Test-RtServicingServices -UseLocalMedia $source.UseLocalMedia
+        Test-RtWsusAndInternet -UseLocalMedia $source.UseLocalMedia
+        Test-RtPowerAndDisk
+        Complete-RtStage -Result 'Passed'
+    } catch {
+        if ($script:RtStopCode -ne $null) {
+            $code = [int]$script:RtStopCode
+            $result = if ($code -eq 2) { 'Stopped' } else { 'Failed' }
+        } else {
+            $code = 1
+            $result = 'Failed'
+            Write-ToolkitError $_ 'Invoke-RtChecks'
+        }
+    } finally {
+        $script:RtHosted = $false
+    }
+    return [pscustomobject]@{ Tool = 'Repair'; ExitCode = $code; Result = $result; Source = $source }
+}
+# <<< MODULE modular/lib/entry.cmd
+
+# >>> MODULE modular/lib/handoff.cmd
+function Get-RtForwardSwitchArgs {
     $flags = @('/NoWT')
     if ($env:TOOLKIT_FORCE_PS5 -eq '1')      { $flags += '/ForcePS5' }
     if ($env:TOOLKIT_NONINTERACTIVE -eq '1') { $flags += '/NonInteractive' }
@@ -3695,7 +4354,7 @@ function Get-ForwardSwitchArgs {
     return (' ' + ($flags -join ' '))
 }
 
-function Invoke-Pre25H2CompatHandoff {
+function Invoke-RtPre25H2CompatHandoff {
     $cv = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
     $build = 0
     [void][int]::TryParse(("$(Get-ToolkitSafeProperty $cv 'CurrentBuild')" -replace '[^0-9]', ''), [ref]$build)
@@ -3707,7 +4366,7 @@ function Invoke-Pre25H2CompatHandoff {
         Write-Host '[Handoff] Starting windows_repair_compat.cmd, the edition for Windows 10 and Windows 11 24H2 and older...'
         Write-Host ''
         $proc = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" `
-            -ArgumentList ('/d /c call ' + [char]34 + $compatScript + [char]34 + (Get-ForwardSwitchArgs)) `
+            -ArgumentList ('/d /c call ' + [char]34 + $compatScript + [char]34 + (Get-RtForwardSwitchArgs)) `
             -WorkingDirectory "$env:SystemRoot\System32" -NoNewWindow -Wait -PassThru
         # The compat script already paused at its end; stop this launcher from pausing a second time.
         if (-not [string]::IsNullOrWhiteSpace($env:TOOLKIT_PAUSED_FLAG)) {
@@ -3719,15 +4378,15 @@ function Invoke-Pre25H2CompatHandoff {
 
     Write-Host "[WARN] Build $build is older than Windows 11 25H2 (build 26200)." -ForegroundColor Yellow
     Write-Host '       This script is tested on 25H2 and newer. windows_repair_compat.cmd was not found next to it.' -ForegroundColor Yellow
-    $ans = Read-TimedYesNo -Prompt 'Continue with this script anyway?' -Label 'Older build' -TimeoutSeconds 90 -Default 'N'
+    $ans = Read-RtTimedYesNo -Prompt 'Continue with this script anyway?' -Label 'Older build' -TimeoutSeconds 90 -Default 'N'
     if ($ans -ne 'Y') {
-        Show-RepairNotice -ExitCode 2 -Lines @(
+        Show-RtNotice -ExitCode 2 -Lines @(
             "[STOPPED] This PC runs build $build, which is older than Windows 11 25H2 (26200).",
             'Put windows_repair_compat.cmd in the same folder and run this script again, or run windows_repair_compat.cmd directly.'
         )
     }
 }
-
+# <<< MODULE modular/lib/handoff.cmd
 
 # ----------------------------------------------------------------------------
 # Session state
@@ -3774,7 +4433,7 @@ if (-not [string]::IsNullOrWhiteSpace($env:WRAP_TARGET)) {
     $script:Guards = Enter-ToolkitSessionGuards -AllowScroll $true -NonInteractive $true
     $wrapExit = 1
     try {
-        $wrapExit = Invoke-WrapTarget -TargetPath $env:WRAP_TARGET -TargetArgs ([string]$env:WRAP_ARGS)
+        $wrapExit = Invoke-RtWrapTarget -TargetPath $env:WRAP_TARGET -TargetArgs ([string]$env:WRAP_ARGS)
     } finally {
         Exit-ToolkitSessionGuards -NoReplay
     }
@@ -3783,7 +4442,7 @@ if (-not [string]::IsNullOrWhiteSpace($env:WRAP_TARGET)) {
 }
 
 # Builds older than 25H2 (26200) hand off to windows_repair_compat.cmd before any console change.
-Invoke-Pre25H2CompatHandoff
+Invoke-RtPre25H2CompatHandoff
 
 # ----------------------------------------------------------------------------
 # Repair run
@@ -3792,42 +4451,44 @@ $isInteractive = ($env:TOOLKIT_NONINTERACTIVE -ne '1')
 $script:Guards = Enter-ToolkitSessionGuards -AllowScroll ($env:TOOLKIT_ALLOW_SCROLL -eq '1') -NonInteractive (-not $isInteractive)
 Start-ToolkitActivity -Name $env:TOOL_TITLE -TotalSteps $script:StageTotal
 try {
-    Write-Log '============================================================================'
-    Write-Log "  $($env:TOOL_NAME) v$($env:TOOL_VERSION)"
-    Write-Log "  PowerShell $($PSVersionTable.PSVersion) ($($env:TOOLKIT_PS_ENGINE))   Started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
-    Write-Log '  Steps: 1 pre-flight, 2 repair source, 3 services and space, 4 CheckHealth,'
-    Write-Log '         5 ScanHealth, 6 RestoreHealth, 7 SFC. The status line and the window'
-    Write-Log '         title show that the script is still working during long steps.'
-    Write-Log '============================================================================'
+    Write-RtLog '============================================================================'
+    Write-RtLog "  $($env:TOOL_NAME) v$($env:TOOL_VERSION)"
+    Write-RtLog "  PowerShell $($PSVersionTable.PSVersion) ($($env:TOOLKIT_PS_ENGINE))   Started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+    Write-RtLog '  Steps: 1 pre-flight, 2 repair source, 3 services and space, 4 CheckHealth,'
+    Write-RtLog '         5 ScanHealth, 6 RestoreHealth, 7 SFC. The status line and the window'
+    Write-RtLog '         title show that the script is still working during long steps.'
+    Write-RtLog '============================================================================'
 
-    Start-RepairStage -Index 1 -Name 'Pre-flight checks'
-    Test-AdminAndLaunchDir
-    Get-InstalledOsInfo
-    Test-RuntimeAndLocks
-    Test-DiskAndReboot
-    Complete-RepairStage -Result 'Passed'
+    Test-RtDependencies
 
-    Start-RepairStage -Index 2 -Name 'Repair source'
-    $source = Resolve-RepairSource
+    Start-RtStage -Index 1 -Name 'Pre-flight checks'
+    Test-RtAdminAndLaunchDir
+    Get-RtInstalledOsInfo
+    Test-RtRuntimeAndLocks
+    Test-RtDiskAndReboot
+    Complete-RtStage -Result 'Passed'
+
+    Start-RtStage -Index 2 -Name 'Repair source'
+    $source = Resolve-RtSource
     $sourceText = if ($source.UseLocalMedia) { "Local media ($($source.DismSourceArg))" } else { 'Windows Update' }
-    Complete-RepairStage -Result $sourceText
+    Complete-RtStage -Result $sourceText
 
-    Start-RepairStage -Index 3 -Name 'Services, network, power and disk space'
-    Test-ServicingServices -UseLocalMedia $source.UseLocalMedia
-    Test-WsusAndInternet -UseLocalMedia $source.UseLocalMedia
-    Test-PowerAndDisk
-    Complete-RepairStage -Result 'Passed'
+    Start-RtStage -Index 3 -Name 'Services, network, power and disk space'
+    Test-RtServicingServices -UseLocalMedia $source.UseLocalMedia
+    Test-RtWsusAndInternet -UseLocalMedia $source.UseLocalMedia
+    Test-RtPowerAndDisk
+    Complete-RtStage -Result 'Passed'
 
     $sfcResult  = $null
-    $repairsRan = Invoke-HealthScan
+    $repairsRan = Invoke-RtHealthScan
     if ($repairsRan) {
-        Invoke-RestoreHealth -UseLocalMedia $source.UseLocalMedia -DismSourceArg ([string]$source.DismSourceArg)
-        $sfcResult = Invoke-SfcScan
+        Invoke-RtRestoreHealth -UseLocalMedia $source.UseLocalMedia -DismSourceArg ([string]$source.DismSourceArg)
+        $sfcResult = Invoke-RtSfcScan
     }
-    Complete-RepairRun -RepairsRan $repairsRan -SfcResult $sfcResult
+    Complete-RtRun -RepairsRan $repairsRan -SfcResult $sfcResult
 } catch {
     $err = $_
-    Show-RepairNotice -ExitCode 1 -Lines @(
+    Show-RtNotice -ExitCode 1 -Lines @(
         "[ERROR] Unexpected error: $($err.Exception.Message)",
         "Where      : line $($err.InvocationInfo.ScriptLineNumber): $("$($err.InvocationInfo.Line)".Trim())",
         'The session log lists every step that ran before the error.'
@@ -3838,14 +4499,15 @@ try {
         $script:RunResult = 'Cancelled'
         $where = if ($script:StageIndex -gt 0) { "step $($script:StageIndex) of $($script:StageTotal) ($($script:StageName))" } else { 'start-up' }
         Clear-ToolkitActivityStatus
-        Write-Log ''
-        Write-Log "[STOPPED] The run was interrupted (Ctrl+C) during $where."
-        Write-Log '          If DISM or SFC was running, wait until dism.exe and sfc.exe no longer show'
-        Write-Log '          in Task Manager, then run this script again.'
-        Write-RepairSummary
+        Write-RtLog ''
+        Write-RtLog "[STOPPED] The run was interrupted (Ctrl+C) during $where."
+        Write-RtLog '          If DISM or SFC was running, wait until dism.exe and sfc.exe no longer show'
+        Write-RtLog '          in Task Manager, then run this script again.'
+        Write-RtSummary
     }
-    Remove-TempWim
+    Remove-RtTempWim
     Stop-ToolkitActivity -Result $script:RunResult
+    if ($script:SessionLog) { Stop-ToolkitLog -ExitCode ([int]$(if ($null -ne $global:TOOLKIT_EXIT_CODE) { $global:TOOLKIT_EXIT_CODE } else { 1 })) }
     Exit-ToolkitSessionGuards
     $canWait = $false
     try { $canWait = $isInteractive -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected } catch { $canWait = $false }

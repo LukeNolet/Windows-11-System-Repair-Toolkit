@@ -7,11 +7,11 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module lib\progress_ui.cmd of the modular System Repair Toolkit v2.2.1.
-# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
-# scripts/verify_toolkit.mjs fails the build if they drift apart.
+# Module lib\progress_ui.cmd of the modular System Repair Toolkit.
+# Source of truth: node scripts/sync-modules.mjs copies the code below into
+# windows11_repair.cmd and windows_repair_compat.cmd between "# >>> MODULE" markers.
 
-function Start-RepairStage {
+function Start-RtStage {
     param(
         [Parameter(Mandatory)][int]$Index,
         [Parameter(Mandatory)][string]$Name
@@ -20,10 +20,10 @@ function Start-RepairStage {
     $script:StageName     = $Name
     $script:StageStartUtc = [DateTime]::UtcNow
     Set-ToolkitActivityStep -Step $Index -Label $Name
-    Write-LogOnly ('==== Step {0} of {1}: {2} (run time so far {3}) ====' -f $Index, $script:StageTotal, $Name, (Format-ToolkitDuration -Duration ([DateTime]::UtcNow - $script:RunStartUtc)))
+    Write-RtLogOnly ('==== Step {0} of {1}: {2} (run time so far {3}) ====' -f $Index, $script:StageTotal, $Name, (Format-ToolkitDuration -Duration ([DateTime]::UtcNow - $script:RunStartUtc)))
 }
 
-function Complete-RepairStage {
+function Complete-RtStage {
     param([Parameter(Mandatory)][string]$Result)
     if ($script:StageIndex -le 0) { return }
     $took = Format-ToolkitDuration -Duration ([DateTime]::UtcNow - $script:StageStartUtc)
@@ -32,37 +32,37 @@ function Complete-RepairStage {
         Result   = $Result
         Duration = $took
     })
-    Write-Log "  [Step done] $Result ($took)"
+    Write-RtLog "  [Step done] $Result ($took)"
 }
 
-function Write-RepairSummary {
+function Write-RtSummary {
     if ($script:StepResults.Count -eq 0 -or $script:SummaryWritten) { return }
     $script:SummaryWritten = $true
-    Write-Log ''
-    Write-Log '============================================================================'
-    Write-Log ('  RUN SUMMARY  (total time {0})' -f (Format-ToolkitDuration -Duration ([DateTime]::UtcNow - $script:RunStartUtc)))
-    Write-Log '============================================================================'
+    Write-RtLog ''
+    Write-RtLog '============================================================================'
+    Write-RtLog ('  RUN SUMMARY  (total time {0})' -f (Format-ToolkitDuration -Duration ([DateTime]::UtcNow - $script:RunStartUtc)))
+    Write-RtLog '============================================================================'
     foreach ($r in $script:StepResults) {
-        Write-Log ('  {0,-44} {1,9}  {2}' -f $r.Step, $r.Duration, $r.Result)
+        Write-RtLog ('  {0,-44} {1,9}  {2}' -f $r.Step, $r.Duration, $r.Result)
     }
     if ($script:RestartRequired) {
-        Write-Log '  [!] Windows reported that a restart is needed to finish servicing.'
+        Write-RtLog '  [!] Windows reported that a restart is needed to finish servicing.'
     }
-    if ($script:SessionLog) { Write-Log "  Session log: $($script:SessionLog)" }
-    Write-Log '============================================================================'
+    if ($script:SessionLog) { Write-RtLog "  Session log: $($script:SessionLog)" }
+    Write-RtLog '============================================================================'
 }
 
-function Invoke-NativeTool {
+function Invoke-RtNativeTool {
     param(
         [Parameter(Mandatory)][string]$FilePath,
         [Parameter(Mandatory)][AllowEmptyString()][string]$Arguments,
         [Parameter(Mandatory)][string]$Activity
     )
     $exeName = [IO.Path]::GetFileName($FilePath)
-    Write-Log "  [Running] $exeName $Arguments"
+    Write-RtLog "  [Running] $exeName $Arguments"
     $logPath = if ($script:SessionLog) { $script:SessionLog } else { '' }
     $run = Invoke-ToolkitProcessWithActivity -FilePath $FilePath -ArgumentList $Arguments -Label $Activity -LogPath $logPath
-    Write-Log ('  [Result] {0} exited with code {1} after {2}.' -f $exeName, $run.ExitCode, $run.DurationText)
+    Write-RtLog ('  [Result] {0} exited with code {1} after {2}.' -f $exeName, $run.ExitCode, $run.DurationText)
     return [PSCustomObject]@{
         ExitCode = [int]$run.ExitCode
         Lines    = @(@($run.Output) + @($run.ErrorOutput))

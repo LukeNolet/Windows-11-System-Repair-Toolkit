@@ -20,3 +20,5 @@ dist/
 
 # Local verification artifacts
 .playwright-cli/
+
+/logs/
