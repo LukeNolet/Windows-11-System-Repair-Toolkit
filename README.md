@@ -291,6 +291,11 @@ script is returned.
 | `3` | DISM failed. The notice explains the error code and the next steps. |
 | `4` | SFC found damaged files it could not repair |
 
+In a `/NonInteractive` run without Administrator rights (no UAC question is possible), and when
+the UAC question is declined or times out, the launcher writes `logs\Launcher_Debug.log` next
+to the script (else `%TEMP%`; one file, overwritten; no computer, user or path names) and
+prints one line: `[ABORTED] Not running as Administrator. Log: <path>`; exit code `1`.
+
 When the script was started without Administrator rights and you accept the UAC prompt,
 the first window waits for the elevated window and ends with the same exit code (Ctrl+C in
 the elevated window gives `1`). If the elevated window hands the run to Windows Terminal,
