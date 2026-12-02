@@ -81,7 +81,7 @@ and the session log start with a tag: `[PASS]`, `[WARN]`, `[INFO]`, `[NOTE]`, `[
   repair Windows). It only warns for 32-bit PowerShell on 64-bit Windows and for missing
   `Get-BitLockerVolume` or `Get-Service`. It also says whether PowerShell 7 can be installed
   safely on this PC and the exact command (optional; it installs side by side with
-  Windows PowerShell 5.1, and 32-bit Windows is not supported). The Main and Compat
+  Windows PowerShell 5.1, and 32-bit Windows is not supported). PowerShell 7 counts as installed whether it came from the MSI or the Microsoft Store: the launcher and the check look at the MSI path, the Store alias and package, and `pwsh` on `PATH`, and the report says which one was found. The Main and Compat
   editions stay separate: the main edition hands builds older than 26200 to the compat one.
 - **Run header** with the tool name, version, PowerShell version and engine, start time and
   the list of seven steps.
