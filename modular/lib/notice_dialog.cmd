@@ -7,9 +7,9 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module lib\notice_dialog.cmd of the modular System Repair Toolkit v2.2.1.
-# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
-# scripts/verify_toolkit.mjs fails the build if they drift apart.
+# Module lib\notice_dialog.cmd of the modular System Repair Toolkit.
+# Source of truth: node scripts/sync-modules.mjs copies the code below into
+# windows11_repair.cmd and windows_repair_compat.cmd between "# >>> MODULE" markers.
 
 function Show-RtNotice {
     param(
@@ -43,5 +43,10 @@ function Show-RtNotice {
     Write-RtSummary
     $script:RunResult = if ($ExitCode -eq 2) { 'Cancelled' } elseif ($ExitCode -eq 0) { 'Completed' } else { 'Failed' }
     $global:TOOLKIT_EXIT_CODE = $ExitCode
+    if ($script:RtHosted) {
+        # Run from another script through Invoke-RtChecks: report the code instead of ending the process.
+        $script:RtStopCode = $ExitCode
+        throw 'RtStop'
+    }
     exit $ExitCode
 }

@@ -35,6 +35,7 @@ const MOD_DIR = 'modular';
 const MOD_MAIN = 'modular/windows11_repair.cmd';
 const COMPONENT_DIR = 'modular/lib/components';
 const MAIN_ONLY = new Set(['Get-RtForwardSwitchArgs', 'Invoke-RtPre25H2CompatHandoff']);
+const MAIN_ONLY_MODULES = new Set(['modular/lib/handoff.cmd']); // embedded in the main edition only
 const MODULAR_ONLY = new Set(['Get-RtCmdModuleBlock']);
 const CONFIRM_WORDS = new Set(['REPAIR', 'RESTART', 'CONTINUE']);
 const EXIT_CODES = new Set([0, 1, 2, 3, 4]);
@@ -135,7 +136,13 @@ for (const name of mainFns.keys()) {
   ok(compatFns.has(name) || MAIN_ONLY.has(name), `function ${name} is only in ${MAIN}`);
 }
 for (const name of modFns.keys()) {
-  ok(compatFns.has(name) || MODULAR_ONLY.has(name), `function ${name} is only in ${MOD_DIR}`);
+  ok(compatFns.has(name) || MODULAR_ONLY.has(name) || MAIN_ONLY.has(name), `function ${name} is only in ${MOD_DIR}`);
+}
+// Module blocks: every embedded # >>> MODULE block must be the module file (sync-modules.mjs)
+for (const file of [MAIN, COMPAT]) {
+  const mods = [...read(file).matchAll(/^# >>> MODULE (\S+)$/gm)].map(m => m[1]);
+  const want = modFiles.filter(f => f !== MOD_MAIN && (file === MAIN || !MAIN_ONLY_MODULES.has(f)));
+  ok(JSON.stringify([...mods].sort()) === JSON.stringify([...want].sort()), `${file}: embedded modules [${mods.join(', ')}] differ from the module files in ${MOD_DIR}/`);
 }
 for (const name of MAIN_ONLY) ok(mainFns.has(name), `${MAIN}: ${name} is missing`);
 
@@ -162,7 +169,7 @@ const modMain = payloadOf(read(MOD_MAIN));
 const listed = [...modMain.matchAll(/^\s+'((?:lib|steps)\\[^']+)'/gm)].map(m => m[1].replace(/\\/g, '/'));
 const expected = [
   ...componentFiles.map(f => `lib/components/${f}`),
-  ...modFiles.filter(f => f !== MOD_MAIN).map(f => f.slice(MOD_DIR.length + 1)),
+  ...modFiles.filter(f => f !== MOD_MAIN && !MAIN_ONLY_MODULES.has(f)).map(f => f.slice(MOD_DIR.length + 1)),
 ];
 for (const e of expected) ok(listed.includes(e), `${MOD_MAIN}: module ${e} is not loaded`);
 for (const l of listed) ok(fs.existsSync(path.join(ROOT, MOD_DIR, l)), `${MOD_MAIN}: loads ${l}, which does not exist`);

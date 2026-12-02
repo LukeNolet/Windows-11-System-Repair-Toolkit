@@ -3,14 +3,14 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Windows 10 and 11 System Repair Toolkit (Modular)
 :: File    : modular\windows11_repair.cmd
-:: Version : 2.2.1
+:: Version : 2.3.0
 :: Target  : Windows 10 and Windows 11, all builds (loads lib\*.cmd and steps\*.cmd)
 :: Runtime : PowerShell 7.x if installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Usage   : windows11_repair.cmd [switches] [script-to-wrap [args]]   (/? for help)
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Windows 10 and 11 System Repair Toolkit - Modular"
-set "TOOL_VERSION=2.2.1"
+set "TOOL_VERSION=2.3.0"
 set "TOOL_TITLE=Windows 10/11 System Repair Toolkit (Modular)"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to run DISM and SFC, read the servicing state,"
 set "TOOL_ADMIN_REASON2=and schedule a restart when you confirm one."
@@ -312,6 +312,8 @@ foreach ($module in @(
     'lib\components\Toolkit-PendingReboot.ps1',
     'lib\components\Toolkit-PowerSource.ps1',
     'lib\components\Toolkit-BitLockerStatus.ps1',
+    'lib\components\Toolkit-Log.ps1',
+    'lib\components\Toolkit-DependencyCheck.ps1',
     'lib\logging.cmd',
     'lib\progress_ui.cmd',
     'lib\timed_prompts.cmd',
@@ -320,6 +322,8 @@ foreach ($module in @(
     'lib\dism_compat.cmd',
     'lib\temp_wim.cmd',
     'lib\reboot_bitlocker.cmd',
+    'lib\wrap_target.cmd',
+    'lib\entry.cmd',
     'steps\01_check_admin_dir.cmd',
     'steps\02_os_info.cmd',
     'steps\03_check_runtime_locks.cmd',
@@ -333,51 +337,6 @@ foreach ($module in @(
     'steps\11_sfc_finalize.cmd'
 )) {
     . (Get-RtCmdModuleBlock -RelativePath $module)
-}
-
-function Invoke-RtWrapTarget {
-    param(
-        [Parameter(Mandatory)][string]$TargetPath,
-        [string]$TargetArgs = ''
-    )
-    if (-not (Test-Path -LiteralPath $TargetPath)) {
-        Write-Host "[ERROR] Target script not found: $TargetPath"
-        return 1
-    }
-    if ($TargetPath.Equals($ScriptPath, [StringComparison]::OrdinalIgnoreCase)) {
-        Write-Host '[ERROR] A script cannot wrap itself.'
-        return 1
-    }
-
-    $wrapName = [IO.Path]::GetFileName($TargetPath)
-    $wrapDir  = [IO.Path]::GetDirectoryName($TargetPath)
-    if (-not $wrapDir) { $wrapDir = "$env:SystemRoot\System32" }
-    $wrapExt  = [IO.Path]::GetExtension($TargetPath).ToLowerInvariant()
-    $qeTag    = if ($script:Guards -and $script:Guards.QuickEditOff) { 'QuickEdit off' } else { 'QuickEdit unchanged' }
-
-    try { $Host.UI.RawUI.WindowTitle = "[RUNNING | $qeTag] $wrapName" } catch {}
-    Write-Host "[Wrapper] $qeTag and sleep blocked for this session. Running: $TargetPath"
-
-    $startParams = @{
-        WorkingDirectory = $wrapDir
-        NoNewWindow      = $true
-        Wait             = $true
-        PassThru         = $true
-    }
-    if ($wrapExt -eq '.ps1') {
-        $startParams.FilePath     = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-        $startParams.ArgumentList = "-NoProfile -ExecutionPolicy Bypass -File `"$TargetPath`"$TargetArgs"
-    } elseif ($wrapExt -eq '.cmd' -or $wrapExt -eq '.bat') {
-        $startParams.FilePath     = "$env:SystemRoot\System32\cmd.exe"
-        $startParams.ArgumentList = ('/d /c call ' + [char]34 + $TargetPath + [char]34 + $TargetArgs)
-    } else {
-        $startParams.FilePath = $TargetPath
-        $trimmedArgs = $TargetArgs.Trim()
-        if ($trimmedArgs) { $startParams.ArgumentList = $trimmedArgs }
-    }
-
-    $proc = Start-Process @startParams
-    return $proc.ExitCode
 }
 
 # ----------------------------------------------------------------------------
@@ -448,6 +407,8 @@ try {
     Write-RtLog '         title show that the script is still working during long steps.'
     Write-RtLog '============================================================================'
 
+    Test-RtDependencies
+
     Start-RtStage -Index 1 -Name 'Pre-flight checks'
     Test-RtAdminAndLaunchDir
     Get-RtInstalledOsInfo
@@ -494,6 +455,7 @@ try {
     }
     Remove-RtTempWim
     Stop-ToolkitActivity -Result $script:RunResult
+    if ($script:SessionLog) { Stop-ToolkitLog -ExitCode ([int]$(if ($null -ne $global:TOOLKIT_EXIT_CODE) { $global:TOOLKIT_EXIT_CODE } else { 1 })) }
     Exit-ToolkitSessionGuards
     $canWait = $false
     try { $canWait = $isInteractive -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected } catch { $canWait = $false }

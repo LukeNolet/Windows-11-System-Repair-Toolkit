@@ -7,9 +7,9 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\06_check_services.cmd of the modular System Repair Toolkit v2.2.1.
-# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
-# scripts/verify_toolkit.mjs fails the build if they drift apart.
+# Module steps\06_check_services.cmd of the modular System Repair Toolkit.
+# Source of truth: node scripts/sync-modules.mjs copies the code below into
+# windows11_repair.cmd and windows_repair_compat.cmd between "# >>> MODULE" markers.
 
 function Get-RtServiceStartTypeCompat {
     param($ServiceObj, [Parameter(Mandatory)][string]$ServiceName)

@@ -7,9 +7,9 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\01_check_admin_dir.cmd of the modular System Repair Toolkit v2.2.1.
-# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
-# scripts/verify_toolkit.mjs fails the build if they drift apart.
+# Module steps\01_check_admin_dir.cmd of the modular System Repair Toolkit.
+# Source of truth: node scripts/sync-modules.mjs copies the code below into
+# windows11_repair.cmd and windows_repair_compat.cmd between "# >>> MODULE" markers.
 
 function Get-RtUserWritableReason {
     # Returns why standard users can change -Path, or '' when they cannot (or when it
@@ -98,7 +98,7 @@ function Test-RtAdminAndLaunchDir {
                 'Move it to an administrator-only folder and run it again.'
             )
         }
-        Write-RtLog "  [INFO] Continuing; logs go to $env:SystemRoot\Logs."
+        Write-RtLog '  [INFO] Continuing without a log file (logs are written only next to the script).'
     } else {
         Write-RtLog "  [PASS] Standard users cannot change `"$ScriptDir`" or the script."
     }

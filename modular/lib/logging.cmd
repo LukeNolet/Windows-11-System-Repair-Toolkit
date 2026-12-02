@@ -7,9 +7,9 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module lib\logging.cmd of the modular System Repair Toolkit v2.2.1.
-# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
-# scripts/verify_toolkit.mjs fails the build if they drift apart.
+# Module lib\logging.cmd of the modular System Repair Toolkit.
+# Source of truth: node scripts/sync-modules.mjs copies the code below into
+# windows11_repair.cmd and windows_repair_compat.cmd between "# >>> MODULE" markers.
 
 function Write-RtLog {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Message)
@@ -19,9 +19,9 @@ function Write-RtLog {
 
 function Write-RtLogOnly {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Message)
+    # Debug log only (shared Toolkit-Log): nothing is shown in the terminal.
     if (-not $script:SessionLog) { return }
-    $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
-    Add-Content -LiteralPath $script:SessionLog -Value "[$ts] $Message" -Encoding UTF8 -ErrorAction SilentlyContinue
+    Write-ToolkitDebugOnly $Message
 }
 
 function Test-RtIsReparsePoint {
@@ -34,42 +34,29 @@ function Test-RtIsReparsePoint {
 }
 
 function Initialize-RtSessionLog {
+    # Logs go to <script folder>\logs only (shared Toolkit-Log): a very detailed debug log
+    # plus a transcript, never shown in the terminal. No log is written when the script
+    # folder is writable by standard users or the logs folder is a reparse point, because
+    # an elevated run must not write into a folder a standard user can redirect.
     if ($env:TOOLKIT_NO_LOG -eq '1') {
         $script:SessionLog = $null
         Write-Host '[INFO] Session log file disabled (/NoLog).'
         return
     }
-
-    $ts       = Get-Date -Format 'yyyyMMdd_HHmmss'
-    $logName  = "dism_repair_$($env:COMPUTERNAME)_$ts.log"
-    $primary  = Join-Path $ScriptDir $logName
-    $fallback = Join-Path "$env:SystemRoot\Logs" $logName
-    $target   = if ($script:UnsafeDir -or (Test-RtIsReparsePoint $primary)) { $fallback } else { $primary }
-
-    $header = @(
-        '============================================================================',
-        "  SYSTEM REPAIR SESSION LOG  $([IO.Path]::GetFileName($ScriptPath))  [$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')]",
-        '============================================================================',
-        "Tool       : $($env:TOOL_NAME) v$($env:TOOL_VERSION)",
-        "Script dir : $ScriptDir",
-        "Unsafe dir : $($script:UnsafeDir)",
-        "PowerShell : $($PSVersionTable.PSVersion) ($($env:TOOLKIT_PS_ENGINE))",
-        "Computer   : $($env:COMPUTERNAME)",
-        '============================================================================'
-    )
-
-    foreach ($candidate in @($target, $fallback)) {
-        try {
-            Set-Content -LiteralPath $candidate -Value $header -Encoding UTF8 -ErrorAction Stop
-            $script:SessionLog = $candidate
-            break
-        } catch {
-            $script:SessionLog = $null
-        }
+    if ($script:UnsafeDir -or (Test-RtIsReparsePoint (Join-Path $ScriptDir 'logs'))) {
+        $script:SessionLog = $null
+        Write-Host '[WARN] No log file is written: the script folder is not an administrator-only folder.'
+        return
     }
-    if ($script:SessionLog) {
+    $path = ''
+    try { $path = [string](Initialize-ToolkitLog -PreferredDir $ScriptDir -Prefix 'SystemRepair') } catch { $path = '' }
+    if ($path) {
+        $script:SessionLog = $path
+        $env:LOG_FILE = $path
+        Write-ToolkitDebugOnly ("Tool: $($env:TOOL_NAME) v$($env:TOOL_VERSION); script dir: $ScriptDir; unsafe dir: $($script:UnsafeDir)")
         Write-Host "[INFO] Session log: $($script:SessionLog)"
     } else {
+        $script:SessionLog = $null
         Write-Host '[WARN] Could not create a session log file; continuing without one.'
     }
 }

@@ -1,6 +1,6 @@
 WINDOWS 10 AND 11 SYSTEM REPAIR TOOLKIT - MODULAR EDITION
 =========================================================
-Version 2.2.1. License: MIT (see LICENSE in the repository root).
+Version 2.3.0. License: MIT (see LICENSE in the repository root).
 
 The modular edition runs the same checks and repair steps as the single-file
 scripts in the repository root, split into small files. It works on every
@@ -81,9 +81,11 @@ Windows 10 and Windows 11 build that has Windows PowerShell 5.1 (Windows 10
      Toolkit-PendingReboot.ps1      Pending restart signals
      Toolkit-PowerSource.ps1        Mains or battery power
      Toolkit-BitLockerStatus.ps1    BitLocker state and pre-boot PIN
+     Toolkit-Log.ps1                Debug log and transcript in logs\
+     Toolkit-DependencyCheck.ps1    Dependency check at start
 
    lib\
-     logging.cmd                    Session log, reparse point check
+     logging.cmd                    Debug log in logs\ (script folder only), reparse point check
      progress_ui.cmd                Step tracking, run summary, native tool runner
      timed_prompts.cmd              Timed Y/N and index prompts, skippable waits,
                                     Confirm-RtRiskyStep
@@ -93,6 +95,11 @@ Windows 10 and Windows 11 build that has Windows PowerShell 5.1 (Windows 10
      temp_wim.cmd                   Temporary split image cleanup (warns when
                                     the file cannot be deleted)
      reboot_bitlocker.cmd           BitLocker PIN check and confirmed restart
+     wrap_target.cmd                Wrapper mode (run a dropped script with QuickEdit
+                                    off and sleep blocked)
+     entry.cmd                      Dependency check, host entry Invoke-RtChecks
+     handoff.cmd                    Main edition only (not loaded here): hand off to
+                                    windows_repair_compat.cmd below build 26200
 
    steps\
      01_check_admin_dir.cmd         Check 1: administrator and launch folder

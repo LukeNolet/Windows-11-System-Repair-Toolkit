@@ -7,9 +7,9 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\04_check_disk_reboot.cmd of the modular System Repair Toolkit v2.2.1.
-# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
-# scripts/verify_toolkit.mjs fails the build if they drift apart.
+# Module steps\04_check_disk_reboot.cmd of the modular System Repair Toolkit.
+# Source of truth: node scripts/sync-modules.mjs copies the code below into
+# windows11_repair.cmd and windows_repair_compat.cmd between "# >>> MODULE" markers.
 
 function Test-RtDiskAndReboot {
     Write-RtLog "[Check 4/11] Checking the NTFS dirty bit on $env:SystemDrive..."

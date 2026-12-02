@@ -6,6 +6,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-02
+
+### Added
+- **Dependency check at start** (shared `Toolkit-DependencyCheck`, Administrator required):
+  Windows build, PowerShell version and language mode, `Get-CimInstance`, `dism.exe`,
+  `sfc.exe` and `reg.exe`, 32-bit PowerShell, and whether PowerShell 7 can be installed
+  safely, each with an `Action:` line. Nothing is changed when it blocks (exit `1`).
+- Host entry `Invoke-RtChecks` (dependency check and steps 1 to 3, no DISM or SFC) that
+  returns the result instead of ending the process, for an all-in-one script.
+- `scripts/sync-modules.mjs`: the repair code now exists once, in `modular/`; the two
+  single-file editions get it between `# >>> MODULE` markers. Modules `lib\wrap_target.cmd`,
+  `lib\entry.cmd` and `lib\handoff.cmd` (main edition only) are new.
+
+### Changed
+- All 38 repair functions carry the `Rt` prefix (for example `Write-RtLog`). Behavior is the same.
+- Logging: a very detailed debug log and a transcript in `logs\` next to the script only
+  (shared `Toolkit-Log`), never shown in the terminal, last 20 runs kept. The `%SystemRoot%\Logs`
+  fallback is gone: from a folder standard users can write to, no log is written.
+- Shared components, launchers and verify tools synced to Powershell-sub-components- 1.9.0
+  (elevated Windows Terminal opened directly, one window hop fewer).
+
 ### Fixed
 - **Session output kept at the end of a PowerShell 7 run.** Shared
   `Toolkit-ScrollbackReplay` 1.1.1 (Powershell-sub-components- 1.4.1) is synced into

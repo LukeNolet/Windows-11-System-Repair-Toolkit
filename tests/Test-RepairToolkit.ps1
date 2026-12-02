@@ -104,7 +104,8 @@ try {
         'Test-RtAdminAndLaunchDir', 'Get-RtInstalledOsInfo', 'Test-RtRuntimeAndLocks', 'Test-RtDiskAndReboot',
         'Find-RtLocalMediaCandidate', 'Resolve-RtSource', 'Get-RtServiceStartTypeCompat', 'Test-RtServicingServices',
         'Test-RtWsusAndInternet', 'Test-RtPowerAndDisk', 'Invoke-RtHealthScan', 'Invoke-RtRestoreHealth', 'Invoke-RtSfcScan',
-        'Complete-RtRun', 'Get-RtUserWritableReason', 'Get-RtSfcCbsSummary',
+        'Complete-RtRun', 'Get-RtUserWritableReason', 'Get-RtSfcCbsSummary', 'Test-RtDependencies', 'Invoke-RtChecks',
+        'Initialize-ToolkitLog', 'Write-ToolkitDebugOnly', 'Test-ToolkitDependencies', 'Write-ToolkitDependencyReport',
         'Read-ToolkitTypedConfirmation', 'Start-ToolkitActivity', 'Invoke-ToolkitProcessWithActivity',
         'Enter-ToolkitSessionGuards', 'Exit-ToolkitSessionGuards', 'Test-ToolkitFreeMemory', 'Wait-ToolkitExitKey',
         'Get-ToolkitSafeProperty', 'Test-ToolkitAdministrator', 'Get-ToolkitOsInfo', 'Get-ToolkitPendingReboot',
@@ -132,6 +133,15 @@ try {
     Assert-That ($run.ExitCode -eq 7) "Invoke-RtNativeTool returns the exit code (got $($run.ExitCode))"
     Assert-That ((@($run.Lines) -join "`n") -match 'toolkit-test-line') 'Invoke-RtNativeTool returns the output lines'
     Assert-That ((Get-Content -LiteralPath $script:SessionLog -Raw) -match 'toolkit-test-line') 'native output is copied to the session log'
+
+    Assert-That ((Get-ToolkitLogPath) -like (Join-Path (Join-Path $work 'logs') '*')) 'the log is written to the logs folder next to the script only'
+    # Hosted mode: a stop is returned to the caller instead of ending the process
+    $script:RtHosted = $true
+    $hostedStopped = $false
+    try { Show-RtNotice -ExitCode 2 -Lines @('hosted-mode test') } catch { $hostedStopped = ($_.Exception.Message -eq 'RtStop') }
+    $script:RtHosted = $false
+    Assert-That ($hostedStopped -and $script:RtStopCode -eq 2) 'Show-RtNotice throws instead of exiting when hosted (exit code kept)'
+    $global:TOOLKIT_EXIT_CODE = $null
 
     # 4. Installed Windows and memory (read-only)
     Get-RtInstalledOsInfo
