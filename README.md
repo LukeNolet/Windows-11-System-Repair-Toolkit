@@ -81,7 +81,7 @@ and the session log start with a tag: `[PASS]`, `[WARN]`, `[INFO]`, `[NOTE]`, `[
   repair Windows). It only warns for 32-bit PowerShell on 64-bit Windows and for missing
   `Get-BitLockerVolume` or `Get-Service`. It also says whether PowerShell 7 can be installed
   safely on this PC and the exact command (optional; it installs side by side with
-  Windows PowerShell 5.1, and 32-bit Windows is not supported). PowerShell 7 counts as installed whether it came from the MSI or the Microsoft Store: the launcher and the check look at the MSI path, the Store alias and package, and `pwsh` on `PATH`, and the report says which one was found. The Main and Compat
+  Windows PowerShell 5.1, and 32-bit Windows is not supported). PowerShell 7 counts as installed whether it came from the MSI or the Microsoft Store: the launcher and the check look at the MSI path, the Store alias and package, and `pwsh` on `PATH`, and the report says which one was found. Only PowerShell and Windows Terminal published by Microsoft are used (valid Microsoft signature, or the Microsoft Store package from publisher id `8wekyb3d8bbwe`); anything else is ignored with a warning. PowerShell **preview** is used only when no stable PowerShell 7 exists: the tool warns and asks first (default: Windows PowerShell 5.1), `/AllowPreview` skips the question, and a non-interactive run falls back to 5.1. The Main and Compat
   editions stay separate: the main edition hands builds older than 26200 to the compat one.
 - **Run header** with the tool name, version, PowerShell version and engine, start time and
   the list of seven steps.
@@ -253,6 +253,7 @@ Run any script with `/?` to see them.
 | Switch | Effect |
 | :--- | :--- |
 | `/ForcePS5` | Use Windows PowerShell 5.1 even if PowerShell 7 is installed |
+| `/AllowPreview` | Use PowerShell 7 preview (pre-release) without asking when no stable PowerShell 7 exists |
 | `/NonInteractive` | No prompts or pauses. Timed questions take their safe default, typed words are refused unless `TOOLKIT_CONFIRM` is set (see below), and a missing administrator token exits with code 1 instead of asking for UAC. |
 | `/NoWT` | Stay in the current console instead of reopening in Windows Terminal |
 | `/NoLog` | Do not write a session log |
