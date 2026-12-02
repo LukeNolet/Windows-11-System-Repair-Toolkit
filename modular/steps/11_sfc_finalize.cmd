@@ -7,11 +7,11 @@ echo.
 pause
 exit /b 1
 #===PS1_START===
-# Module steps\11_sfc_finalize.cmd of the modular System Repair Toolkit v2.2.1.
-# The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
-# scripts/verify_toolkit.mjs fails the build if they drift apart.
+# Module steps\11_sfc_finalize.cmd of the modular System Repair Toolkit.
+# Source of truth: node scripts/sync-modules.mjs copies the code below into
+# windows11_repair.cmd and windows_repair_compat.cmd between "# >>> MODULE" markers.
 
-function Get-SfcCbsSummary {
+function Get-RtSfcCbsSummary {
     # Reads the [SR] lines that SFC wrote to CBS.log since -Since. CBS.log is always
     # English, so this works on every display language; sfc.exe's own console
     # output is translated and is only matched in English.
@@ -59,12 +59,12 @@ function Get-SfcCbsSummary {
     return [PSCustomObject]$r
 }
 
-function Invoke-SfcScan {
-    Wait-SkippableSeconds -Seconds 10 -NextStepLabel 'System File Checker'
-    Start-RepairStage -Index 7 -Name 'System File Checker (sfc /scannow)'
+function Invoke-RtSfcScan {
+    Wait-RtSkippableSeconds -Seconds 10 -NextStepLabel 'System File Checker'
+    Start-RtStage -Index 7 -Name 'System File Checker (sfc /scannow)'
     $sfcStart = Get-Date
-    $sfc = Invoke-NativeTool -FilePath "$script:SysDir\sfc.exe" -Arguments '/scannow' -Activity 'sfc /scannow'
-    $cbs = Get-SfcCbsSummary -Since $sfcStart
+    $sfc = Invoke-RtNativeTool -FilePath "$script:SysDir\sfc.exe" -Arguments '/scannow' -Activity 'sfc /scannow'
+    $cbs = Get-RtSfcCbsSummary -Since $sfcStart
     $joined = ($sfc.Lines -join "`n")
     $problem = $false
     if ($joined -match 'did not find any integrity violations') {
@@ -90,36 +90,36 @@ function Invoke-SfcScan {
         $outcome = "Finished with exit code $($sfc.ExitCode) (details in CBS.log)"
         $problem = $true
     }
-    Complete-RepairStage -Result $outcome
+    Complete-RtStage -Result $outcome
 
     if ($cbs.Found) {
-        Write-LogOnly ('[Info] CBS.log [SR] lines from this scan: {0} repaired, {1} could not be repaired. Last 15:' -f $cbs.Repaired, $cbs.CannotRepair)
-        @($cbs.Lines) | Select-Object -Last 15 | ForEach-Object { Write-LogOnly "  [CBS-SR] $_" }
+        Write-RtLogOnly ('[Info] CBS.log [SR] lines from this scan: {0} repaired, {1} could not be repaired. Last 15:' -f $cbs.Repaired, $cbs.CannotRepair)
+        @($cbs.Lines) | Select-Object -Last 15 | ForEach-Object { Write-RtLogOnly "  [CBS-SR] $_" }
     } else {
-        Write-LogOnly '[Info] No [SR] lines from this scan were found in CBS.log.'
+        Write-RtLogOnly '[Info] No [SR] lines from this scan were found in CBS.log.'
     }
     return [PSCustomObject]@{ Outcome = $outcome; Problem = $problem }
 }
 
-function Complete-RepairRun {
+function Complete-RtRun {
     param(
         [bool]$RepairsRan,
         $SfcResult = $null
     )
-    Write-RepairSummary
+    Write-RtSummary
     if ($script:RestartRequired) {
-        [void](Request-Restart -Reason 'Windows needs a restart to finish the repair')
+        [void](Request-RtRestart -Reason 'Windows needs a restart to finish the repair')
     } elseif ($RepairsRan) {
-        [void](Request-Restart -Reason 'A restart is recommended after repairs')
+        [void](Request-RtRestart -Reason 'A restart is recommended after repairs')
     }
     if ($null -ne $SfcResult -and $SfcResult.Problem) {
-        Show-RepairNotice -ExitCode 4 -Lines @(
+        Show-RtNotice -ExitCode 4 -Lines @(
             "[WARNING] System File Checker: $($SfcResult.Outcome).",
             "Step 1: Review the [SR] lines in $env:SystemRoot\Logs\CBS\CBS.log (the last 15 are in the session log).",
             "Step 2: Restart, run this script again, and if files still cannot be repaired use matching $($script:OsFamily) media or an in-place repair upgrade."
         )
     }
-    Write-Log '[DONE] Repair run finished.'
+    Write-RtLog '[DONE] Repair run finished.'
     $script:RunResult = 'Completed'
     $global:TOOLKIT_EXIT_CODE = 0
 }

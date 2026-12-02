@@ -19,7 +19,7 @@ the system runs until you type a confirmation word such as `REPAIR`.
   still working during long DISM and SFC phases.
 - Writes a session log and ends with a summary and a clear exit code.
 
-Current version: **2.2.1** ([CHANGELOG.md](CHANGELOG.md)). License: [MIT](LICENSE).
+Current version: **2.3.0** ([CHANGELOG.md](CHANGELOG.md)). License: [MIT](LICENSE).
 
 ## Which file to run
 
@@ -34,8 +34,8 @@ same folder and run `windows11_repair.cmd`.
 
 Put the scripts in a folder that only administrators can change, such as
 `C:\ProgramData\Scripts` or a USB stick. When they run from a user-writable folder
-(Downloads, Desktop, `%TEMP%`) the script asks before it continues and writes its logs to
-`%SystemRoot%\Logs` instead. The check also reads the folder and script permissions, so a
+(Downloads, Desktop, `%TEMP%`) the script asks before it continues and writes no log file
+(logs are written only next to the script, never elsewhere). The check also reads the folder and script permissions, so a
 folder made at the root of `C:` (for example `C:\Scripts`, which Authenticated Users can
 change by default) or a FAT32 or exFAT fixed drive is treated the same way.
 
@@ -73,6 +73,16 @@ and the session log start with a tag: `[PASS]`, `[WARN]`, `[INFO]`, `[NOTE]`, `[
   script's exit code, and does not pause a second time. If the compat script is missing it
   warns and asks "Continue with this script anyway?" (90 seconds, default No; No stops with
   exit code 2).
+- **Dependency check** (shared `Toolkit-DependencyCheck`), printed first, one line per
+  problem with an `Action:` line. Stops with exit code `1` and changes nothing when: the
+  PC is not elevated ("Run as administrator"), Windows is older than build 10240,
+  PowerShell is older than 5.1 or in ConstrainedLanguage mode, `Get-CimInstance`,
+  `dism.exe`, `sfc.exe` or `reg.exe` is missing (`/ForcePS5` under PowerShell 7, otherwise
+  repair Windows). It only warns for 32-bit PowerShell on 64-bit Windows and for missing
+  `Get-BitLockerVolume` or `Get-Service`. It also says whether PowerShell 7 can be installed
+  safely on this PC and the exact command (optional; it installs side by side with
+  Windows PowerShell 5.1, and 32-bit Windows is not supported). The Main and Compat
+  editions stay separate: the main edition hands builds older than 26200 to the compat one.
 - **Run header** with the tool name, version, PowerShell version and engine, start time and
   the list of seven steps.
 
@@ -297,7 +307,8 @@ PowerShell with 0xC000013A, `STATUS_CONTROL_C_EXIT`). If DISM or SFC was running
 
 | File | Contents |
 | :--- | :--- |
-| `dism_repair_<PC>_<date>_<time>.log` | Every step, every prompt and answer, and the output of DISM and SFC |
+| `logs\SystemRepair_Debug_<PC>_<date>_<time>.log` | Very detailed debug log: an environment snapshot (Windows build, PowerShell, 64/32-bit, elevation, language mode), every step, check, prompt and answer, and the output and exit code of every DISM and SFC command. Written to the log only, never shown in the terminal |
+| `logs\SystemRepair_Transcript_<PC>_<date>_<time>.log` | PowerShell transcript of the session |
 | `dism_repair_notice.log` | The last stop or warning notice |
 | `%SystemRoot%\Logs\DISM\dism.log` | DISM's own log; the last 20 lines are copied into the session log when DISM fails |
 | `%SystemRoot%\Logs\CBS\CBS.log` | Servicing log; the `[SR]` lines written during this run's SFC scan are counted, and the last 15 are copied into the session log |
@@ -309,12 +320,13 @@ messages first. On other languages it reads the result from the `[SR]` lines tha
 SFC logs a damaged file more than once, so each file is counted once, by its name; the
 counts ("N repaired, N could not be repaired") are in the session log.
 
-The script writes its logs next to itself, or to `%SystemRoot%\Logs` when that folder is
-not safe.
+The script writes its logs only to the `logs` folder next to itself (the last 20 runs are
+kept). When that folder is not an administrator-only folder, or `logs` is a reparse point,
+it writes no log, so an elevated run never writes where a standard user can redirect it.
+`/NoLog` turns logging off.
 
-The session log starts with a header (script name, tool name and version, script folder,
-whether the folder was judged unsafe, PowerShell version and engine, computer name). Every
-line after it has a `[yyyy-MM-dd HH:mm:ss]` time stamp. It holds each step with the run time
+The debug log starts with a header and the environment snapshot. Every line after it has a
+time stamp and a level (`DEBUG`, `TRACE`, `ERROR`). It holds each step with the run time
 so far, each check, each prompt with its timeout and default and the answer given, each
 typed confirmation and whether it was confirmed, the full output and exit code of every
 DISM and SFC command, the `fsutil` output, the power source details, the drives searched
@@ -344,15 +356,23 @@ servicing branch through an enablement package (18362/18363, 19041 to 19045, 226
 
 ## For maintainers
 
-- The three editions are kept as separate, hand-maintained files. `scripts/verify_toolkit.mjs`
-  fails the pull request when a repair function, the main block or an embedded shared
-  component differs between `windows11_repair.cmd`, `windows_repair_compat.cmd` and
-  `modular/`.
+- The code exists once: the modules in `modular/lib/*.cmd` and `modular/steps/*.cmd` (the
+  modular edition loads them directly). `node scripts/sync-modules.mjs` copies each module
+  body into `windows11_repair.cmd` and `windows_repair_compat.cmd` between `# >>> MODULE` and
+  `# <<< MODULE` lines (`--check` fails a pull request when a block differs).
+  `lib\handoff.cmd` is embedded in the main edition only. `scripts/verify_toolkit.mjs` also
+  checks the shared components, the main block, the loader list and the forbidden patterns.
+- Every function has the `Rt` prefix (`functionPrefix` in `toolkit.json`), so the modules can be
+  embedded in an all-in-one script without name clashes. `lib\entry.cmd` holds
+  `Test-RtDependencies` and the host entry `Invoke-RtChecks`: the dependency check and steps 1 to 3
+  (read-only, no DISM or SFC) that returns `Tool`, `ExitCode`, `Result` and `Source` instead of
+  ending the process. The standalone scripts run the same steps inline.
 - Shared components come unchanged from
   [Powershell-sub-components](https://github.com/LukeNolet/Powershell-sub-components-):
   `Toolkit-ScrollbackReplay`, `Toolkit-SessionGuards`, `Toolkit-Activity`,
   `Toolkit-Confirm`, `Toolkit-MemoryCheck`, `Toolkit-SafeHelpers`, `Toolkit-OsInfo`,
-  `Toolkit-PendingReboot`, `Toolkit-PowerSource` and `Toolkit-BitLockerStatus`. They are embedded between
+  `Toolkit-PendingReboot`, `Toolkit-PowerSource`, `Toolkit-BitLockerStatus`, `Toolkit-Log` and
+  `Toolkit-DependencyCheck`. They are embedded between
   `# >>> COMPONENT` and `# <<< COMPONENT` lines in the single-file editions and stored in
   `modular/lib/components/`. Update them by copying the new files into
   `modular/lib/components/` and running `node tools/sync-components.mjs`, never by editing here.
@@ -407,6 +427,8 @@ verify scripts.
 
 ## Sources
 
+- [Install PowerShell 7 on Windows](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-windows) - Microsoft Learn: PowerShell 7 installs side by side with Windows PowerShell 5.1, x64 and Arm64 packages only, and the winget and MSI commands the dependency check shows.
+- [PowerShell Support Lifecycle](https://learn.microsoft.com/en-us/powershell/scripting/install/powershell-support-lifecycle) - Microsoft Learn: which PowerShell 7 releases are still supported, used for the dependency check's PowerShell 7 advice.
 - [Repair a Windows Image](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/repair-a-windows-image) - Microsoft Learn: DISM CheckHealth, ScanHealth and RestoreHealth with `/Source` and `/LimitAccess`.
 - [Configure a Windows Repair Source](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/configure-a-windows-repair-source) - Microsoft Learn: Windows Update as the default repair source and the Group Policy "Specify settings for optional component installation and component repair" named in the WSUS advice. The page does not name the registry value (`RepairContentServerSource`) the script reads.
 - [DISM Image Management Command-Line Options](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/dism-image-management-command-line-options-s14) - Microsoft Learn: `/Get-WimInfo` index listing and the `/Export-Image /SWMFile` split image export.

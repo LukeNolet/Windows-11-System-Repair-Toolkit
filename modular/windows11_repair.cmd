@@ -3,14 +3,14 @@ setlocal EnableExtensions DisableDelayedExpansion
 :: ============================================================================
 :: Windows 10 and 11 System Repair Toolkit (Modular)
 :: File    : modular\windows11_repair.cmd
-:: Version : 2.2.1
+:: Version : 2.3.0
 :: Target  : Windows 10 and Windows 11, all builds (loads lib\*.cmd and steps\*.cmd)
 :: Runtime : PowerShell 7.x if installed, else Windows PowerShell 5.1 (/ForcePS5)
 :: Usage   : windows11_repair.cmd [switches] [script-to-wrap [args]]   (/? for help)
 :: ============================================================================
 :: ---- TOOL CONFIG (read by the shared launcher block below) ---------------
 set "TOOL_NAME=Windows 10 and 11 System Repair Toolkit - Modular"
-set "TOOL_VERSION=2.2.1"
+set "TOOL_VERSION=2.3.0"
 set "TOOL_TITLE=Windows 10/11 System Repair Toolkit (Modular)"
 set "TOOL_ADMIN_REASON=Administrator rights are needed to run DISM and SFC, read the servicing state,"
 set "TOOL_ADMIN_REASON2=and schedule a restart when you confirm one."
@@ -136,6 +136,16 @@ if not exist "%PS5_EXE%" (
     exit /b 1
 )
 
+:: 0. FIND WINDOWS TERMINAL ONCE (the elevation below and the handoff after it both use it;
+:: /NoWT and /NonInteractive never look for it)
+set "TK_WT_EXE="
+if "%TOOLKIT_SKIP_WT_PROMPT%"=="1" goto TK_WT_FOUND
+if "%TOOLKIT_NONINTERACTIVE%"=="1" goto TK_WT_FOUND
+if exist "%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe" set "TK_WT_EXE=%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe"
+if not defined TK_WT_EXE if exist "%PF64%\Windows Terminal\wt.exe" set "TK_WT_EXE=%PF64%\Windows Terminal\wt.exe"
+if not defined TK_WT_EXE if exist "%LOCALAPPDATA%\Programs\Windows Terminal\wt.exe" set "TK_WT_EXE=%LOCALAPPDATA%\Programs\Windows Terminal\wt.exe"
+:TK_WT_FOUND
+
 :: 1. ADMINISTRATOR CHECK (fltmc, then High / System integrity SID)
 set "IS_ADMIN=0"
 "%SYS_DIR%\fltmc.exe" >nul 2>&1
@@ -169,7 +179,12 @@ if not "%ERRORLEVEL%"=="1" (
 "%PS5_EXE%" -NoProfile -ExecutionPolicy Bypass -Command ^
   "Set-StrictMode -Version 2.0; $sp = $env:SCRIPT_PATH; if ([string]::IsNullOrWhiteSpace($sp) -or -not (Test-Path -LiteralPath $sp) -or $sp.IndexOf([char]34) -ge 0) { exit 1 }; $q = [char]34; $inner = $q + $sp + $q + $env:TK_FWD;" ^
   "if ($env:TOOLKIT_SKIP_WT_PROMPT -eq '1') { $inner += ' /NoWT' }; if (-not [string]::IsNullOrEmpty($env:TOOLKIT_POSITIONAL1)) { $inner += ' ' + $q + $env:TOOLKIT_POSITIONAL1 + $q + $env:TOOLKIT_POSITIONAL_REST };" ^
-  "$cmdExe = Join-Path ([Environment]::SystemDirectory) 'cmd.exe';" ^
+  "$cmdExe = Join-Path ([Environment]::SystemDirectory) 'cmd.exe'; $wt = [string]$env:TK_WT_EXE;" ^
+  "if ($wt.Length -gt 0) { try { $tt = [string]$env:TOOL_TITLE; if ([string]::IsNullOrWhiteSpace($tt)) { $tt = 'Toolkit' }; $rest = [string]$env:TK_FWD + ' ' + [string]$env:TOOLKIT_POSITIONAL1 + [string]$env:TOOLKIT_POSITIONAL_REST;" ^
+  "$same = @([Security.Principal.WindowsIdentity]::GetCurrent().Groups | Where-Object { $_.Value -eq 'S-1-5-32-544' }).Count -gt 0;" ^
+  "if ($same -and $sp -notmatch '[;\x5E&|<>\x25!\x22]' -and $rest -notmatch '[;\x5E&|<>\x25!]' -and $tt -notmatch '[;\x22]') { $a = ' /NoWT' + $env:TK_FWD; if (-not [string]::IsNullOrEmpty($env:TOOLKIT_POSITIONAL1)) { $a += ' ' + $q + $env:TOOLKIT_POSITIONAL1 + $q + $env:TOOLKIT_POSITIONAL_REST };" ^
+  "$argStr = '-w new new-tab --title ' + $q + $tt + $q + ' -- ' + $q + $cmdExe + $q + ' /d /c call ' + $q + $sp + $q + $a;" ^
+  "Start-Process -FilePath $wt -ArgumentList $argStr -WorkingDirectory ([Environment]::SystemDirectory) -Verb RunAs -ErrorAction Stop; Write-Host '[INFO] Opened an elevated Windows Terminal window. This window can be closed.'; exit 0 } } catch { $w = $_.Exception; if (($w -is [System.ComponentModel.Win32Exception]) -and $w.NativeErrorCode -eq 1223) { exit 1223 } } };" ^
   "try { $p = Start-Process -FilePath $cmdExe -ArgumentList ('/d /c ' + $q + $inner + $q) -WorkingDirectory ([Environment]::SystemDirectory) -Verb RunAs -PassThru -ErrorAction Stop } catch { exit 1223 };" ^
   "if ($null -eq $p) { exit 0 }; try { $null = $p.Handle; Write-Host '[INFO] Running in the elevated window. This window closes when it finishes.'; $p.WaitForExit(); $c = $p.ExitCode } catch { $c = 0 }; if ($null -eq $c -or [int]$c -eq 1223) { $c = 1 }; exit [int]$c"
 set "TK_ELEV_EXIT=%ERRORLEVEL%"
@@ -187,10 +202,6 @@ exit /b %TK_ELEV_EXIT%
 if defined WT_SESSION goto TK_WT_DONE
 if "%TOOLKIT_SKIP_WT_PROMPT%"=="1" goto TK_WT_DONE
 if "%TOOLKIT_NONINTERACTIVE%"=="1" goto TK_WT_DONE
-set "TK_WT_EXE="
-if exist "%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe" set "TK_WT_EXE=%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe"
-if not defined TK_WT_EXE if exist "%PF64%\Windows Terminal\wt.exe" set "TK_WT_EXE=%PF64%\Windows Terminal\wt.exe"
-if not defined TK_WT_EXE if exist "%LOCALAPPDATA%\Programs\Windows Terminal\wt.exe" set "TK_WT_EXE=%LOCALAPPDATA%\Programs\Windows Terminal\wt.exe"
 if not defined TK_WT_EXE goto TK_WT_DONE
 :: Always System32\cmd.exe inside 64-bit wt.exe, '--' separator, refuse wt/cmd metacharacters
 "%PS5_EXE%" -NoProfile -ExecutionPolicy Bypass -Command ^
@@ -277,7 +288,7 @@ $ErrorActionPreference = 'Stop'
 # ============================================================================
 # Module loader: shared components first, then lib\*.cmd, then steps\*.cmd
 # ============================================================================
-function Get-CmdModuleBlock {
+function Get-RtCmdModuleBlock {
     param([Parameter(Mandatory)][string]$RelativePath)
     $full = Join-Path $ScriptDir $RelativePath
     if (-not (Test-Path -LiteralPath $full)) { throw "Required module not found: $full" }
@@ -301,6 +312,8 @@ foreach ($module in @(
     'lib\components\Toolkit-PendingReboot.ps1',
     'lib\components\Toolkit-PowerSource.ps1',
     'lib\components\Toolkit-BitLockerStatus.ps1',
+    'lib\components\Toolkit-Log.ps1',
+    'lib\components\Toolkit-DependencyCheck.ps1',
     'lib\logging.cmd',
     'lib\progress_ui.cmd',
     'lib\timed_prompts.cmd',
@@ -309,6 +322,8 @@ foreach ($module in @(
     'lib\dism_compat.cmd',
     'lib\temp_wim.cmd',
     'lib\reboot_bitlocker.cmd',
+    'lib\wrap_target.cmd',
+    'lib\entry.cmd',
     'steps\01_check_admin_dir.cmd',
     'steps\02_os_info.cmd',
     'steps\03_check_runtime_locks.cmd',
@@ -321,52 +336,7 @@ foreach ($module in @(
     'steps\10_dism_restore.cmd',
     'steps\11_sfc_finalize.cmd'
 )) {
-    . (Get-CmdModuleBlock -RelativePath $module)
-}
-
-function Invoke-WrapTarget {
-    param(
-        [Parameter(Mandatory)][string]$TargetPath,
-        [string]$TargetArgs = ''
-    )
-    if (-not (Test-Path -LiteralPath $TargetPath)) {
-        Write-Host "[ERROR] Target script not found: $TargetPath"
-        return 1
-    }
-    if ($TargetPath.Equals($ScriptPath, [StringComparison]::OrdinalIgnoreCase)) {
-        Write-Host '[ERROR] A script cannot wrap itself.'
-        return 1
-    }
-
-    $wrapName = [IO.Path]::GetFileName($TargetPath)
-    $wrapDir  = [IO.Path]::GetDirectoryName($TargetPath)
-    if (-not $wrapDir) { $wrapDir = "$env:SystemRoot\System32" }
-    $wrapExt  = [IO.Path]::GetExtension($TargetPath).ToLowerInvariant()
-    $qeTag    = if ($script:Guards -and $script:Guards.QuickEditOff) { 'QuickEdit off' } else { 'QuickEdit unchanged' }
-
-    try { $Host.UI.RawUI.WindowTitle = "[RUNNING | $qeTag] $wrapName" } catch {}
-    Write-Host "[Wrapper] $qeTag and sleep blocked for this session. Running: $TargetPath"
-
-    $startParams = @{
-        WorkingDirectory = $wrapDir
-        NoNewWindow      = $true
-        Wait             = $true
-        PassThru         = $true
-    }
-    if ($wrapExt -eq '.ps1') {
-        $startParams.FilePath     = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-        $startParams.ArgumentList = "-NoProfile -ExecutionPolicy Bypass -File `"$TargetPath`"$TargetArgs"
-    } elseif ($wrapExt -eq '.cmd' -or $wrapExt -eq '.bat') {
-        $startParams.FilePath     = "$env:SystemRoot\System32\cmd.exe"
-        $startParams.ArgumentList = ('/d /c call ' + [char]34 + $TargetPath + [char]34 + $TargetArgs)
-    } else {
-        $startParams.FilePath = $TargetPath
-        $trimmedArgs = $TargetArgs.Trim()
-        if ($trimmedArgs) { $startParams.ArgumentList = $trimmedArgs }
-    }
-
-    $proc = Start-Process @startParams
-    return $proc.ExitCode
+    . (Get-RtCmdModuleBlock -RelativePath $module)
 }
 
 # ----------------------------------------------------------------------------
@@ -414,7 +384,7 @@ if (-not [string]::IsNullOrWhiteSpace($env:WRAP_TARGET)) {
     $script:Guards = Enter-ToolkitSessionGuards -AllowScroll $true -NonInteractive $true
     $wrapExit = 1
     try {
-        $wrapExit = Invoke-WrapTarget -TargetPath $env:WRAP_TARGET -TargetArgs ([string]$env:WRAP_ARGS)
+        $wrapExit = Invoke-RtWrapTarget -TargetPath $env:WRAP_TARGET -TargetArgs ([string]$env:WRAP_ARGS)
     } finally {
         Exit-ToolkitSessionGuards -NoReplay
     }
@@ -429,42 +399,44 @@ $isInteractive = ($env:TOOLKIT_NONINTERACTIVE -ne '1')
 $script:Guards = Enter-ToolkitSessionGuards -AllowScroll ($env:TOOLKIT_ALLOW_SCROLL -eq '1') -NonInteractive (-not $isInteractive)
 Start-ToolkitActivity -Name $env:TOOL_TITLE -TotalSteps $script:StageTotal
 try {
-    Write-Log '============================================================================'
-    Write-Log "  $($env:TOOL_NAME) v$($env:TOOL_VERSION)"
-    Write-Log "  PowerShell $($PSVersionTable.PSVersion) ($($env:TOOLKIT_PS_ENGINE))   Started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
-    Write-Log '  Steps: 1 pre-flight, 2 repair source, 3 services and space, 4 CheckHealth,'
-    Write-Log '         5 ScanHealth, 6 RestoreHealth, 7 SFC. The status line and the window'
-    Write-Log '         title show that the script is still working during long steps.'
-    Write-Log '============================================================================'
+    Write-RtLog '============================================================================'
+    Write-RtLog "  $($env:TOOL_NAME) v$($env:TOOL_VERSION)"
+    Write-RtLog "  PowerShell $($PSVersionTable.PSVersion) ($($env:TOOLKIT_PS_ENGINE))   Started $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+    Write-RtLog '  Steps: 1 pre-flight, 2 repair source, 3 services and space, 4 CheckHealth,'
+    Write-RtLog '         5 ScanHealth, 6 RestoreHealth, 7 SFC. The status line and the window'
+    Write-RtLog '         title show that the script is still working during long steps.'
+    Write-RtLog '============================================================================'
 
-    Start-RepairStage -Index 1 -Name 'Pre-flight checks'
-    Test-AdminAndLaunchDir
-    Get-InstalledOsInfo
-    Test-RuntimeAndLocks
-    Test-DiskAndReboot
-    Complete-RepairStage -Result 'Passed'
+    Test-RtDependencies
 
-    Start-RepairStage -Index 2 -Name 'Repair source'
-    $source = Resolve-RepairSource
+    Start-RtStage -Index 1 -Name 'Pre-flight checks'
+    Test-RtAdminAndLaunchDir
+    Get-RtInstalledOsInfo
+    Test-RtRuntimeAndLocks
+    Test-RtDiskAndReboot
+    Complete-RtStage -Result 'Passed'
+
+    Start-RtStage -Index 2 -Name 'Repair source'
+    $source = Resolve-RtSource
     $sourceText = if ($source.UseLocalMedia) { "Local media ($($source.DismSourceArg))" } else { 'Windows Update' }
-    Complete-RepairStage -Result $sourceText
+    Complete-RtStage -Result $sourceText
 
-    Start-RepairStage -Index 3 -Name 'Services, network, power and disk space'
-    Test-ServicingServices -UseLocalMedia $source.UseLocalMedia
-    Test-WsusAndInternet -UseLocalMedia $source.UseLocalMedia
-    Test-PowerAndDisk
-    Complete-RepairStage -Result 'Passed'
+    Start-RtStage -Index 3 -Name 'Services, network, power and disk space'
+    Test-RtServicingServices -UseLocalMedia $source.UseLocalMedia
+    Test-RtWsusAndInternet -UseLocalMedia $source.UseLocalMedia
+    Test-RtPowerAndDisk
+    Complete-RtStage -Result 'Passed'
 
     $sfcResult  = $null
-    $repairsRan = Invoke-HealthScan
+    $repairsRan = Invoke-RtHealthScan
     if ($repairsRan) {
-        Invoke-RestoreHealth -UseLocalMedia $source.UseLocalMedia -DismSourceArg ([string]$source.DismSourceArg)
-        $sfcResult = Invoke-SfcScan
+        Invoke-RtRestoreHealth -UseLocalMedia $source.UseLocalMedia -DismSourceArg ([string]$source.DismSourceArg)
+        $sfcResult = Invoke-RtSfcScan
     }
-    Complete-RepairRun -RepairsRan $repairsRan -SfcResult $sfcResult
+    Complete-RtRun -RepairsRan $repairsRan -SfcResult $sfcResult
 } catch {
     $err = $_
-    Show-RepairNotice -ExitCode 1 -Lines @(
+    Show-RtNotice -ExitCode 1 -Lines @(
         "[ERROR] Unexpected error: $($err.Exception.Message)",
         "Where      : line $($err.InvocationInfo.ScriptLineNumber): $("$($err.InvocationInfo.Line)".Trim())",
         'The session log lists every step that ran before the error.'
@@ -475,14 +447,15 @@ try {
         $script:RunResult = 'Cancelled'
         $where = if ($script:StageIndex -gt 0) { "step $($script:StageIndex) of $($script:StageTotal) ($($script:StageName))" } else { 'start-up' }
         Clear-ToolkitActivityStatus
-        Write-Log ''
-        Write-Log "[STOPPED] The run was interrupted (Ctrl+C) during $where."
-        Write-Log '          If DISM or SFC was running, wait until dism.exe and sfc.exe no longer show'
-        Write-Log '          in Task Manager, then run this script again.'
-        Write-RepairSummary
+        Write-RtLog ''
+        Write-RtLog "[STOPPED] The run was interrupted (Ctrl+C) during $where."
+        Write-RtLog '          If DISM or SFC was running, wait until dism.exe and sfc.exe no longer show'
+        Write-RtLog '          in Task Manager, then run this script again.'
+        Write-RtSummary
     }
-    Remove-TempWim
+    Remove-RtTempWim
     Stop-ToolkitActivity -Result $script:RunResult
+    if ($script:SessionLog) { Stop-ToolkitLog -ExitCode ([int]$(if ($null -ne $global:TOOLKIT_EXIT_CODE) { $global:TOOLKIT_EXIT_CODE } else { 1 })) }
     Exit-ToolkitSessionGuards
     $canWait = $false
     try { $canWait = $isInteractive -and [Environment]::UserInteractive -and -not [Console]::IsInputRedirected } catch { $canWait = $false }

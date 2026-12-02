@@ -21,6 +21,8 @@ jobs:
           node-version: 20
       - name: Shared components, function parity, main block, forbidden patterns
         run: node scripts/verify_toolkit.mjs
+      - name: Single-file editions contain the current modules
+        run: node scripts/sync-modules.mjs --check
 
   behaviour:
     name: Read-only behaviour tests
