@@ -67,6 +67,9 @@ and the session log start with a tag: `[PASS]`, `[WARN]`, `[INFO]`, `[NOTE]`, `[
 
 ### Before step 1
 
+<details>
+<summary>Before step 1 (click to expand)</summary>
+
 - **Build check (main edition only).** `windows11_repair.cmd` reads `CurrentBuild`. Below
   26200 it starts `windows_repair_compat.cmd` from the same folder with `/NoWT` and the
   switches you used (`/ForcePS5`, `/NonInteractive`, `/NoLog`, `/AllowScroll`), returns that
@@ -86,7 +89,12 @@ and the session log start with a tag: `[PASS]`, `[WARN]`, `[INFO]`, `[NOTE]`, `[
 - **Run header** with the tool name, version, PowerShell version and engine, start time and
   the list of seven steps.
 
+</details>
+
 ### Step 1: Pre-flight checks
+
+<details>
+<summary>Step 1: Pre-flight checks (click to expand)</summary>
 
 | Check | What it reads | Result |
 | :--- | :--- | :--- |
@@ -99,7 +107,12 @@ and the session log start with a tag: `[PASS]`, `[WARN]`, `[INFO]`, `[NOTE]`, `[
 | 4/11 NTFS dirty bit | `Win32_Volume.DirtyBitSet` for the system drive; the `fsutil dirty query` output goes to the log | Clean: `[PASS]`. Dirty: `[WARN]` and `CONTINUE` (advice: `chkdsk C: /f`). Unknown (WMI did not answer): "Continue anyway?" (90 seconds, default No). |
 | 5/11 Pending restart | Component Based Servicing `RebootPending`, `RebootInProgress`, `PackagesPending`; Windows Update `RebootRequired`; `WinSxS\pending.xml`; a pending computer rename | Each reason as `[WARN]`, then the `RESTART` offer. A scheduled restart stops the run (exit code 2, run again after the restart). Without it: "Continue without restarting?" (60 seconds, default No). `PendingFileRenameOperations` is only counted in the log, because many installers leave entries there. |
 
+</details>
+
 ### Step 2: Repair source
+
+<details>
+<summary>Step 2: Repair source (click to expand)</summary>
 
 - **Check 6/11** looks on drives D: to Z: for `sources\install.wim`, `sources\install.esd`,
   the same under an `x64` or `x86` folder, and a split image `install.swm`. Every drive is
@@ -129,7 +142,12 @@ and the session log start with a tag: `[PASS]`, `[WARN]`, `[INFO]`, `[NOTE]`, `[
 - The source line printed is `/Source:WIM:<file>:<index>` or `/Source:ESD:<file>:<index>`,
   always used with `/LimitAccess` so DISM does not fall back to Windows Update.
 
+</details>
+
 ### Step 3: Services, network, power and disk space
+
+<details>
+<summary>Step 3: Services, network, power and disk space (click to expand)</summary>
 
 | Check | What it reads | Result |
 | :--- | :--- | :--- |
@@ -139,7 +157,12 @@ and the session log start with a tag: `[PASS]`, `[WARN]`, `[INFO]`, `[NOTE]`, `[
 | 10/11 Power | Battery status | Mains or no battery: `[PASS]`. On battery: `[WARN]` with the charge and `CONTINUE`. Unknown: `[WARN]` only. |
 | 11/11 Free space | Free space on the system drive | 5 GB or more: `[PASS]`. Less: the `REPAIR` offer for DISM `AnalyzeComponentStore` and `StartComponentCleanup`, then the free space again; still under 5 GB asks "Continue with only N GB free?" (90 seconds, default No). |
 
+</details>
+
 ### Steps 4 to 7
+
+<details>
+<summary>Steps 4 to 7 (click to expand)</summary>
 
 - Between DISM and SFC steps the status line counts down 10 seconds; any key starts the
   next step at once.
@@ -163,7 +186,12 @@ and the session log start with a tag: `[PASS]`, `[WARN]`, `[INFO]`, `[NOTE]`, `[
   already scheduled is reported and not doubled. Finally `[DONE] Repair run finished.` and,
   in the window only, `<title> completed after <time>.` (or `failed`, `cancelled`).
 
+</details>
+
 ### Notices
+
+<details>
+<summary>Notices (click to expand)</summary>
 
 A run that stops prints a notice in a frame, in yellow for exit codes 2 and 4 and red
 otherwise:
@@ -184,7 +212,12 @@ Logs: C:\Windows\Logs\DISM\dism.log and C:\Windows\Logs\CBS\CBS.log
 The same text is written to `dism_repair_notice.log` (see [Logs](#logs)), followed by the
 path of the notice log and the session log and the run summary.
 
+</details>
+
 ### DISM error codes the notice explains
+
+<details>
+<summary>DISM error codes the notice explains (click to expand)</summary>
 
 0x800F081F `CBS_E_SOURCE_MISSING`, 0x800F0906 `CBS_E_DOWNLOAD_FAILURE`, 0x800F0907,
 0x800F0954, 0x800F0915, 0x800F0922 `CBS_E_INSTALLERS_FAILED`, 0x800F0831
@@ -197,7 +230,12 @@ path of the notice log and the session log and the run summary.
 (for example 5 for 0x80070005) are recognised too. Any other code gets a general notice.
 The last 20 lines of `dism.log` are copied into the session log.
 
+</details>
+
 ## Typed confirmation for risky steps
+
+<details>
+<summary>Typed confirmation for risky steps (click to expand)</summary>
 
 Steps that change the system, or that continue when a check advises against it, need a
 typed word followed by ENTER. A single key press, ENTER on its own, or a timeout never
@@ -217,7 +255,12 @@ never allows it on battery or on a volume that needs `chkdsk`.
 Plain yes/no questions (use local media, continue without internet, and similar) time out
 to the safe answer, usually **No**, and `Esc` cancels.
 
+</details>
+
 ## Progress and the running indicator
+
+<details>
+<summary>Progress and the running indicator (click to expand)</summary>
 
 There is no `Write-Progress` bar. It does not move while `dism.exe` or `sfc.exe` is
 busy, it hides output on some consoles and it is lost from logs. Instead the toolkit uses
@@ -238,14 +281,24 @@ stray click cannot pause the script, idle sleep is blocked, and both are restore
 end. During the run the window does not scroll into empty space; when it ends, the full
 output is printed again in the normal window so you can scroll back and copy it.
 
+</details>
+
 ## Free memory warning
+
+<details>
+<summary>Free memory warning (click to expand)</summary>
 
 Before the repair starts the script checks free physical memory. Below **1 GB** free it
 prints a warning, and below **2 GB** it notes that DISM and SFC will be slower. It never
 stops the run because of memory. Close other programs before a repair if you see the
 warning.
 
+</details>
+
 ## Switches
+
+<details>
+<summary>Switches (click to expand)</summary>
 
 All scripts share the same launcher, so they accept the same switches, with `/` or `-`.
 Run any script with `/?` to see them.
@@ -263,7 +316,12 @@ Run any script with `/?` to see them.
 The administrator (UAC) prompt defaults to **No** after 60 seconds, because the toolkit
 changes the system.
 
+</details>
+
 ### Unattended runs
+
+<details>
+<summary>Unattended runs (click to expand)</summary>
 
 A non-interactive run never repairs or restarts on its own. To allow one step, set
 `TOOLKIT_CONFIRM` to its word before starting the script:
@@ -275,13 +333,23 @@ windows11_repair.cmd /NonInteractive
 
 Only that exact word is accepted, so `TOOLKIT_CONFIRM=REPAIR` does not allow a restart.
 
+</details>
+
 ### Drag and drop
+
+<details>
+<summary>Drag and drop (click to expand)</summary>
 
 Drop another `.cmd`, `.bat`, `.ps1` or `.exe` on a toolkit script to run it with QuickEdit
 off and sleep blocked. No repair steps run in this mode and the exit code of the dropped
 script is returned.
 
+</details>
+
 ## Exit codes
+
+<details>
+<summary>Exit codes (click to expand)</summary>
 
 | Code | Meaning |
 | :--- | :--- |
@@ -309,7 +377,12 @@ interrupted, the summary is printed, and the launcher reports exit code 1 (Windo
 PowerShell with 0xC000013A, `STATUS_CONTROL_C_EXIT`). If DISM or SFC was running, wait until
 `dism.exe` and `sfc.exe` are gone from Task Manager before you run the script again.
 
+</details>
+
 ## Logs
+
+<details>
+<summary>Logs (click to expand)</summary>
 
 | File | Contents |
 | :--- | :--- |
@@ -343,7 +416,12 @@ Temporary files, all deleted at the end of the run: the output of each DISM or S
 (`%TEMP%\tk_replay_<n>.txt`, printed by the launcher if PowerShell ends unexpectedly) and its
 pause marker (`%TEMP%\tk_paused_<n>.tmp`), and the split image export described in step 2.
 
+</details>
+
 ## Supported Windows versions
+
+<details>
+<summary>Supported Windows versions (click to expand)</summary>
 
 | Windows | Versions | Builds | Script |
 | :--- | :--- | :--- | :--- |
@@ -360,7 +438,12 @@ different build is accepted without the mismatch confirmation when both builds s
 servicing branch through an enablement package (18362/18363, 19041 to 19045, 22621/22631,
 26100/26200).
 
+</details>
+
 ## For maintainers
+
+<details>
+<summary>For maintainers (click to expand)</summary>
 
 - The code exists once: the modules in `modular/lib/*.cmd` and `modular/steps/*.cmd` (the
   modular edition loads them directly). `node scripts/sync-modules.mjs` copies each module
@@ -403,7 +486,12 @@ servicing branch through an enablement package (18362/18363, 19041 to 19045, 226
 - The web workbench (`server.ts`, `src/`) and the PDF guide in `docs/` describe the scripts.
   They must be regenerated from the scripts, never edited by hand.
 
+</details>
+
 ## Web workbench
+
+<details>
+<summary>Web workbench (click to expand)</summary>
 
 `server.ts` and `src/` are an optional local web page that explains the scripts. It does
 not run or change anything on the PC. Start it with `npm install` and `npm run dev`
@@ -423,6 +511,8 @@ not run or change anything on the PC. Start it with `npm install` and `npm run d
 checks it, `npm test` runs `src/data/toolkitData.test.ts` and `npm run verify` runs both
 verify scripts.
 
+</details>
+
 ## Documentation
 
 - [docs/windows11_repair_guide.pdf](docs/windows11_repair_guide.pdf): printable guide, built from
@@ -432,6 +522,9 @@ verify scripts.
 - [CHANGELOG.md](CHANGELOG.md): version history
 
 ## Sources
+
+<details>
+<summary>Sources (click to expand)</summary>
 
 - [Install PowerShell 7 on Windows](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-windows) - Microsoft Learn: PowerShell 7 installs side by side with Windows PowerShell 5.1, x64 and Arm64 packages only, and the winget and MSI commands the dependency check shows.
 - [PowerShell Support Lifecycle](https://learn.microsoft.com/en-us/powershell/scripting/install/powershell-support-lifecycle) - Microsoft Learn: which PowerShell 7 releases are still supported, used for the dependency check's PowerShell 7 advice.
@@ -480,6 +573,8 @@ verify scripts.
 - [[MS-ERREF]: Win32 Error Codes](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-erref/18d8fbe8-a967-4f1c-ae50-99ca8e491d2d) - Microsoft Learn: `ERROR_SHARING_VIOLATION` (0x20) and `ERROR_OUTOFMEMORY` (0xE) in the DISM error notice.
 - [[MS-ERREF]: NTSTATUS Values](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-erref/596a1078-e883-4972-9bbc-49e60bebca55) - Microsoft Learn: `STATUS_CONTROL_C_EXIT` (0xC000013A) when DISM is stopped with Ctrl+C.
 - [What's new in Windows 11, version 26H2 for IT pros](https://learn.microsoft.com/en-us/windows/whats-new/whats-new-windows-11-version-26h2) - Microsoft Learn: 26H2 changes checked in the compatibility report.
+
+</details>
 
 ## License
 
