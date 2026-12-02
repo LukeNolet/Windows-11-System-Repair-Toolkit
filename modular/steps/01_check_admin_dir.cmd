@@ -11,7 +11,7 @@ exit /b 1
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
-function Get-UserWritableReason {
+function Get-RtUserWritableReason {
     # Returns why standard users can change -Path, or '' when they cannot (or when it
     # cannot be told). Checks allow entries for Everyone, Authenticated Users, Users
     # and INTERACTIVE (by SID, so it works in every display language). A file counts
@@ -55,17 +55,17 @@ function Get-UserWritableReason {
     return ''
 }
 
-function Test-AdminAndLaunchDir {
-    Write-Log '[Check 1/11] Checking Administrator rights...'
+function Test-RtAdminAndLaunchDir {
+    Write-RtLog '[Check 1/11] Checking Administrator rights...'
     if (-not (Test-ToolkitAdministrator)) {
-        Show-RepairNotice -ExitCode 1 -Lines @(
+        Show-RtNotice -ExitCode 1 -Lines @(
             '[ERROR] This script must run as Administrator.',
             'Right-click the script and choose "Run as administrator", or accept the UAC prompt the launcher shows.'
         )
     }
-    Write-Log '  [PASS] Running as Administrator.'
+    Write-RtLog '  [PASS] Running as Administrator.'
 
-    Write-Log '[Check 1b/11] Checking the launch folder...'
+    Write-RtLog '[Check 1b/11] Checking the launch folder...'
     $unsafePrefixes = @($env:USERPROFILE, $env:PUBLIC, $env:TEMP, "$env:SystemRoot\Temp") | Where-Object { $_ }
     $normDir = $ScriptDir.TrimEnd('\') + '\'
     foreach ($pfx in $unsafePrefixes) {
@@ -79,36 +79,36 @@ function Test-AdminAndLaunchDir {
         # for Authenticated Users, so the folder and script permissions are read too.
         foreach ($p in @($ScriptPath, $ScriptDir)) {
             if ([string]::IsNullOrWhiteSpace($p)) { continue }
-            $why = Get-UserWritableReason -Path $p
+            $why = Get-RtUserWritableReason -Path $p
             if ($why) {
                 $script:UnsafeDir = $true
-                Write-Log "  [INFO] $why"
+                Write-RtLog "  [INFO] $why"
                 break
             }
         }
     }
     if ($script:UnsafeDir) {
-        Write-Log "  [WARN] Standard users can write to `"$ScriptDir`"."
-        Write-Log '         An admin-only folder (for example C:\ProgramData\Scripts) is safer.'
-        $ans = Read-TimedYesNo -Prompt 'Run from this folder anyway?' -Label 'Launch folder' -TimeoutSeconds 90 -Default 'N'
+        Write-RtLog "  [WARN] Standard users can write to `"$ScriptDir`"."
+        Write-RtLog '         An admin-only folder (for example C:\ProgramData\Scripts) is safer.'
+        $ans = Read-RtTimedYesNo -Prompt 'Run from this folder anyway?' -Label 'Launch folder' -TimeoutSeconds 90 -Default 'N'
         if ($ans -ne 'Y') {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 '[STOPPED] The script was started from a folder that standard users can write to.',
                 "Location: $ScriptDir",
                 'Move it to an administrator-only folder and run it again.'
             )
         }
-        Write-Log "  [INFO] Continuing; logs go to $env:SystemRoot\Logs."
+        Write-RtLog "  [INFO] Continuing; logs go to $env:SystemRoot\Logs."
     } else {
-        Write-Log "  [PASS] Standard users cannot change `"$ScriptDir`" or the script."
+        Write-RtLog "  [PASS] Standard users cannot change `"$ScriptDir`" or the script."
     }
 
-    Initialize-SessionLog
+    Initialize-RtSessionLog
     $g = $script:Guards
     if ($g) {
         $qe = if ($g.QuickEditOff) { 'QuickEdit off (a stray click cannot pause the run)' } else { 'QuickEdit unchanged' }
         $sl = if ($g.SleepGuard) { 'sleep blocked while running' } else { 'sleep not blocked' }
         $ns = if ($g.NoScroll) { 'no-scroll screen on (full output is replayed at the end)' } else { 'normal scrolling' }
-        Write-Log "[Console] $($g.Host): $qe, $sl, $ns."
+        Write-RtLog "[Console] $($g.Host): $qe, $sl, $ns."
     }
 }

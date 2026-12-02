@@ -11,7 +11,7 @@ exit /b 1
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
-function Get-ServiceStartTypeCompat {
+function Get-RtServiceStartTypeCompat {
     param($ServiceObj, [Parameter(Mandatory)][string]$ServiceName)
     $st = Get-ToolkitSafeProperty $ServiceObj 'StartType' ''
     if ("$st" -ne '') { return "$st" }
@@ -33,19 +33,19 @@ function Get-ServiceStartTypeCompat {
     return 'Missing'
 }
 
-function Test-ServicingServices {
+function Test-RtServicingServices {
     param([bool]$UseLocalMedia)
     $osLabel = $script:OsFamily
-    Write-Log '[Check 7/11] Checking the servicing services...'
+    Write-RtLog '[Check 7/11] Checking the servicing services...'
     $svcNames = @('TrustedInstaller', 'CryptSvc')
     if (-not $UseLocalMedia) { $svcNames += @('wuauserv', 'BITS') }
     foreach ($svcName in $svcNames) {
         $svc = Get-Service -Name $svcName -ErrorAction SilentlyContinue
-        $st  = Get-ServiceStartTypeCompat -ServiceObj $svc -ServiceName $svcName
+        $st  = Get-RtServiceStartTypeCompat -ServiceObj $svc -ServiceName $svcName
         $ss  = Get-ToolkitSafeProperty $svc 'Status' 'Missing'
-        Write-Log "  [$svcName] StartType=$st Status=$ss"
+        Write-RtLog "  [$svcName] StartType=$st Status=$ss"
         if (-not $svc -or $st -eq 'Disabled') {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 "[STOPPED] The service '$svcName' is disabled or missing.",
                 "Set '$svcName' back to its default start type in services.msc, or attach matching $osLabel media.",
                 'Then run this script again.'
@@ -53,17 +53,17 @@ function Test-ServicingServices {
         }
     }
     if ($UseLocalMedia) {
-        Write-Log '  [PASS] Servicing services are enabled.'
+        Write-RtLog '  [PASS] Servicing services are enabled.'
         return
     }
     if ((Get-Service -Name 'wuauserv').Status -ne 'Running') {
-        Write-Log '  [INFO] Starting the Windows Update service (wuauserv)...'
+        Write-RtLog '  [INFO] Starting the Windows Update service (wuauserv)...'
         try { Start-Service -Name 'wuauserv' -ErrorAction Stop } catch {
-            Show-RepairNotice -ExitCode 2 -Lines @(
+            Show-RtNotice -ExitCode 2 -Lines @(
                 '[STOPPED] The Windows Update service (wuauserv) would not start.',
                 "Check Event Viewer (System log), or attach matching $osLabel media and run again."
             )
         }
     }
-    Write-Log '  [PASS] Servicing services are enabled and Windows Update is running.'
+    Write-RtLog '  [PASS] Servicing services are enabled and Windows Update is running.'
 }

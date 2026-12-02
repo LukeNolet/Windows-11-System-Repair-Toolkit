@@ -34,8 +34,8 @@ const COMPAT = 'windows_repair_compat.cmd';
 const MOD_DIR = 'modular';
 const MOD_MAIN = 'modular/windows11_repair.cmd';
 const COMPONENT_DIR = 'modular/lib/components';
-const MAIN_ONLY = new Set(['Get-ForwardSwitchArgs', 'Invoke-Pre25H2CompatHandoff']);
-const MODULAR_ONLY = new Set(['Get-CmdModuleBlock']);
+const MAIN_ONLY = new Set(['Get-RtForwardSwitchArgs', 'Invoke-RtPre25H2CompatHandoff']);
+const MODULAR_ONLY = new Set(['Get-RtCmdModuleBlock']);
 const CONFIRM_WORDS = new Set(['REPAIR', 'RESTART', 'CONTINUE']);
 const EXIT_CODES = new Set([0, 1, 2, 3, 4]);
 const STATE_MARKER = '# Session state';
@@ -147,9 +147,9 @@ const tailOf = (text, label) => {
   ok(i >= 0, `${label}: "${STATE_MARKER}" marker not found`);
   return i < 0 ? '' : text.slice(i);
 };
-const handoffRe = /^# Builds older than 25H2[^\n]*\nInvoke-Pre25H2CompatHandoff\n\n/m;
+const handoffRe = /^# Builds older than 25H2[^\n]*\nInvoke-RtPre25H2CompatHandoff\n\n/m;
 const mainTail = tailOf(single[MAIN].rest, MAIN);
-ok(handoffRe.test(mainTail), `${MAIN}: Invoke-Pre25H2CompatHandoff call not found in the main block`);
+ok(handoffRe.test(mainTail), `${MAIN}: Invoke-RtPre25H2CompatHandoff call not found in the main block`);
 const compatTail = tailOf(single[COMPAT].rest, COMPAT);
 const modTail = tailOf(payloadOf(read(MOD_MAIN)), MOD_MAIN);
 ok(mainTail.replace(handoffRe, '') === compatTail, `main block: ${MAIN} differs from ${COMPAT} (beyond the handoff call)`);
@@ -178,7 +178,7 @@ const FORBIDDEN = [
   { name: 'Get-WmiObject (removed in PowerShell 7)', re: /\bGet-WmiObject\b/i },
   { name: 'Repair-WindowsImage (dism.exe /English is used so progress and results can be read)', re: /\bRepair-WindowsImage\b/i },
   { name: 'TOOLKIT_NON_INTERACTIVE (old name; the launcher sets TOOLKIT_NONINTERACTIVE)', re: /TOOLKIT_NON_INTERACTIVE/ },
-  { name: 'Restart-Computer (restarts go through Request-Restart and the RESTART word)', re: /\bRestart-Computer\b/i },
+  { name: 'Restart-Computer (restarts go through Request-RtRestart and the RESTART word)', re: /\bRestart-Computer\b/i },
   { name: 'Start-Sleep -Seconds 30 (old fixed waits between steps)', re: /Start-Sleep\s+-Seconds\s+30\b/i },
 ];
 const plainSources = [
@@ -188,12 +188,12 @@ const plainSources = [
 ];
 for (const [label, text] of plainSources) {
   for (const p of FORBIDDEN) ok(!p.re.test(text), `${label}: ${p.name}`);
-  // shutdown.exe /r only inside Request-Restart
+  // shutdown.exe /r only inside Request-RtRestart
   for (const [name, fn] of functionsOf(text, label)) {
-    if (/shutdown\.exe/i.test(fn)) ok(name === 'Request-Restart', `${label}: ${name} calls shutdown.exe; only Request-Restart may`);
+    if (/shutdown\.exe/i.test(fn)) ok(name === 'Request-RtRestart', `${label}: ${name} calls shutdown.exe; only Request-RtRestart may`);
   }
   // 6. typed words and exit codes
-  for (const m of text.matchAll(/Confirm-RiskyStep\s+-Word\s+'([^']+)'/g)) {
+  for (const m of text.matchAll(/Confirm-RtRiskyStep\s+-Word\s+'([^']+)'/g)) {
     ok(CONFIRM_WORDS.has(m[1]), `${label}: confirmation word ${m[1]} is not one of ${[...CONFIRM_WORDS].join(', ')}`);
   }
   for (const m of text.matchAll(/-ExitCode\s+(\d+)/g)) {

@@ -11,20 +11,20 @@ exit /b 1
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
-function Write-Log {
+function Write-RtLog {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Message)
     Write-Host $Message
-    Write-LogOnly $Message
+    Write-RtLogOnly $Message
 }
 
-function Write-LogOnly {
+function Write-RtLogOnly {
     param([Parameter(Mandatory)][AllowEmptyString()][string]$Message)
     if (-not $script:SessionLog) { return }
     $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
     Add-Content -LiteralPath $script:SessionLog -Value "[$ts] $Message" -Encoding UTF8 -ErrorAction SilentlyContinue
 }
 
-function Test-IsReparsePoint {
+function Test-RtIsReparsePoint {
     param([Parameter(Mandatory)][string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return $false }
     try {
@@ -33,7 +33,7 @@ function Test-IsReparsePoint {
     } catch { return $true }
 }
 
-function Initialize-SessionLog {
+function Initialize-RtSessionLog {
     if ($env:TOOLKIT_NO_LOG -eq '1') {
         $script:SessionLog = $null
         Write-Host '[INFO] Session log file disabled (/NoLog).'
@@ -44,7 +44,7 @@ function Initialize-SessionLog {
     $logName  = "dism_repair_$($env:COMPUTERNAME)_$ts.log"
     $primary  = Join-Path $ScriptDir $logName
     $fallback = Join-Path "$env:SystemRoot\Logs" $logName
-    $target   = if ($script:UnsafeDir -or (Test-IsReparsePoint $primary)) { $fallback } else { $primary }
+    $target   = if ($script:UnsafeDir -or (Test-RtIsReparsePoint $primary)) { $fallback } else { $primary }
 
     $header = @(
         '============================================================================',

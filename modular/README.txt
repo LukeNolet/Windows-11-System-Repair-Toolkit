@@ -86,7 +86,7 @@ Windows 10 and Windows 11 build that has Windows PowerShell 5.1 (Windows 10
      logging.cmd                    Session log, reparse point check
      progress_ui.cmd                Step tracking, run summary, native tool runner
      timed_prompts.cmd              Timed Y/N and index prompts, skippable waits,
-                                    Confirm-RiskyStep
+                                    Confirm-RtRiskyStep
      notice_dialog.cmd              Stop notice, notice log and exit code
      dism_errors.cmd                DISM exit code explanations, dism.log tail
      dism_compat.cmd                dism.exe /English wrappers

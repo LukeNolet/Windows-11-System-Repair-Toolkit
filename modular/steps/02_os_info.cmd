@@ -11,8 +11,8 @@ exit /b 1
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
-function Get-InstalledOsInfo {
-    Write-Log '[System Info] Reading the installed Windows edition, build and memory...'
+function Get-RtInstalledOsInfo {
+    Write-RtLog '[System Info] Reading the installed Windows edition, build and memory...'
     $os = Get-ToolkitOsInfo
     $osCim = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction SilentlyContinue
     $caption = "$(Get-ToolkitSafeProperty $osCim 'Caption')".Trim()
@@ -26,18 +26,18 @@ function Get-InstalledOsInfo {
     $script:OsType     = "$($os.InstallationType)"
     $script:OsFamily   = if ($os.Family -eq 'Windows Server') { 'Windows Server' } elseif ($script:OsBuildInt -ge 22000) { 'Windows 11' } else { 'Windows 10' }
 
-    Write-Log "  OS family        : $($script:OsFamily)"
-    Write-Log "  OS name          : $($script:OsName)"
-    Write-Log "  EditionID        : $($script:OsEdition)"
-    Write-Log "  Version          : $($script:OsVersion)"
-    Write-Log "  Build            : $($os.FullBuild) ($($os.Architecture))"
-    Write-Log "  InstallationType : $($script:OsType)"
+    Write-RtLog "  OS family        : $($script:OsFamily)"
+    Write-RtLog "  OS name          : $($script:OsName)"
+    Write-RtLog "  EditionID        : $($script:OsEdition)"
+    Write-RtLog "  Version          : $($script:OsVersion)"
+    Write-RtLog "  Build            : $($os.FullBuild) ($($os.Architecture))"
+    Write-RtLog "  InstallationType : $($script:OsType)"
     if ($script:OsFamily -eq 'Windows Server') {
-        Write-Log '  [NOTE] Windows Server detected. The toolkit is written for Windows 10 and 11 clients; the DISM and SFC steps are the same.'
+        Write-RtLog '  [NOTE] Windows Server detected. The toolkit is written for Windows 10 and 11 clients; the DISM and SFC steps are the same.'
     }
     if ($script:OsEdition -match 'Enterprise|Education|IoT') {
-        Write-Log "  [NOTE] $($script:OsEdition): consumer Home/Pro USB media does not contain this edition."
+        Write-RtLog "  [NOTE] $($script:OsEdition): consumer Home/Pro USB media does not contain this edition."
     }
     $mem = Test-ToolkitFreeMemory -MinimumMB 1024 -RecommendedMB 2048 -Purpose 'DISM and SFC'
-    Write-LogOnly "  Memory           : $($mem.Level) - $($mem.Message)"
+    Write-RtLogOnly "  Memory           : $($mem.Level) - $($mem.Message)"
 }

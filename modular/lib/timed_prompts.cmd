@@ -11,28 +11,28 @@ exit /b 1
 # The same functions are in windows11_repair.cmd and windows_repair_compat.cmd;
 # scripts/verify_toolkit.mjs fails the build if they drift apart.
 
-function Clear-ConsoleKeyBuffer {
+function Clear-RtConsoleKeyBuffer {
     try {
         while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
     } catch {}
 }
 
-function Read-TimedYesNo {
+function Read-RtTimedYesNo {
     param(
         [Parameter(Mandatory)][string]$Prompt,
         [Parameter(Mandatory)][string]$Label,
         [int]$TimeoutSeconds = 90,
         [ValidateSet('Y','N')][string]$Default = 'N'
     )
-    Write-LogOnly "  [Prompt] $Label (${TimeoutSeconds}s, default $Default)"
+    Write-RtLogOnly "  [Prompt] $Label (${TimeoutSeconds}s, default $Default)"
     if ($env:TOOLKIT_NONINTERACTIVE -eq '1') {
-        Write-Log "  [Choice] $Label result: $Default (/NonInteractive)"
+        Write-RtLog "  [Choice] $Label result: $Default (/NonInteractive)"
         return $Default
     }
 
     Clear-ToolkitActivityStatus
     Set-ToolkitActivityWaiting -Waiting $true
-    Clear-ConsoleKeyBuffer
+    Clear-RtConsoleKeyBuffer
     Write-Host "$Prompt [Y/N] (defaults to $Default in ${TimeoutSeconds}s, Esc cancels): " -NoNewline
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $result   = $null
@@ -56,11 +56,11 @@ function Read-TimedYesNo {
     } finally {
         Set-ToolkitActivityWaiting -Waiting $false
     }
-    Write-LogOnly "  [Choice] $Label result: $result"
+    Write-RtLogOnly "  [Choice] $Label result: $result"
     return $result
 }
 
-function Read-TimedIndex {
+function Read-RtTimedIndex {
     param(
         [Parameter(Mandatory)][string]$Prompt,
         [Parameter(Mandatory)][string]$Label,
@@ -69,15 +69,15 @@ function Read-TimedIndex {
         [int]$TimeoutSeconds = 90
     )
     $validList = ($ValidIndices -join ', ')
-    Write-LogOnly "  [Prompt] $Label (valid: $validList; ${TimeoutSeconds}s, default $DefaultIndex)"
+    Write-RtLogOnly "  [Prompt] $Label (valid: $validList; ${TimeoutSeconds}s, default $DefaultIndex)"
     if ($env:TOOLKIT_NONINTERACTIVE -eq '1') {
-        Write-Log "  [Choice] $Label result: $DefaultIndex (/NonInteractive)"
+        Write-RtLog "  [Choice] $Label result: $DefaultIndex (/NonInteractive)"
         return $DefaultIndex
     }
 
     Clear-ToolkitActivityStatus
     Set-ToolkitActivityWaiting -Waiting $true
-    Clear-ConsoleKeyBuffer
+    Clear-RtConsoleKeyBuffer
     Write-Host "$Prompt [$validList] (defaults to $DefaultIndex in ${TimeoutSeconds}s, Esc cancels): " -NoNewline
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $buf      = ''
@@ -127,17 +127,17 @@ function Read-TimedIndex {
     } finally {
         Set-ToolkitActivityWaiting -Waiting $false
     }
-    Write-LogOnly "  [Choice] $Label result: $result"
+    Write-RtLogOnly "  [Choice] $Label result: $result"
     return $result
 }
 
-function Wait-SkippableSeconds {
+function Wait-RtSkippableSeconds {
     param(
         [int]$Seconds = 10,
         [Parameter(Mandatory)][string]$NextStepLabel
     )
     if ($env:TOOLKIT_NONINTERACTIVE -eq '1') { return }
-    Clear-ConsoleKeyBuffer
+    Clear-RtConsoleKeyBuffer
     $deadline = (Get-Date).AddSeconds($Seconds)
     try {
         while ((Get-Date) -lt $deadline) {
@@ -155,7 +155,7 @@ function Wait-SkippableSeconds {
     Clear-ToolkitActivityStatus
 }
 
-function Confirm-RiskyStep {
+function Confirm-RtRiskyStep {
     param(
         [Parameter(Mandatory)][string]$Word,
         [Parameter(Mandatory)][string]$Prompt,
@@ -164,6 +164,6 @@ function Confirm-RiskyStep {
     Clear-ToolkitActivityStatus
     $ok = Read-ToolkitTypedConfirmation -Word $Word -Prompt $Prompt -Details $Details -TimeoutSeconds 300 -NonInteractive ($env:TOOLKIT_NONINTERACTIVE -eq '1')
     $txt = if ($ok) { 'confirmed' } else { 'not confirmed' }
-    Write-LogOnly "  [Confirm $Word] $Prompt -> $txt"
+    Write-RtLogOnly "  [Confirm $Word] $Prompt -> $txt"
     return [bool]$ok
 }

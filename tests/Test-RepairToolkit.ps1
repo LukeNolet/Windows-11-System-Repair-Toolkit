@@ -8,7 +8,7 @@
       - every repair function is defined
       - typed confirmation never passes in a non-interactive run unless TOOLKIT_CONFIRM
         holds exactly that word, and timed prompts return their default
-      - Invoke-NativeTool returns the exit code and the output lines of a native program
+      - Invoke-RtNativeTool returns the exit code and the output lines of a native program
       - installed Windows edition, build and free memory are read (registry, CIM)
       - service start type, BitLocker check and run summary work
       - DISM CheckHealth (read-only) runs and its result is parsed, when elevated, also
@@ -16,7 +16,7 @@
       - SFC results are read from the [SR] lines in CBS.log (sample file, any language)
       - folder and script permissions that let standard users change the script are found
       - the temporary split-image file is removed, and a file that cannot go is reported
-      - Show-RepairNotice ends the process with the exit code it was given
+      - Show-RtNotice ends the process with the exit code it was given
     Nothing on the PC is changed: no repair, no cleanup, no restart.
     Run on Windows PowerShell 5.1 (64-bit and 32-bit) and PowerShell 7.
     Exit code 0 = all passed, 1 = at least one failure.
@@ -40,9 +40,9 @@ if ($Edition -eq '') {
         & $psExe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -Edition $ed
         $rc = $LASTEXITCODE
         if ($rc -eq 2) {
-            Write-Host "[PASS] $ed`: Show-RepairNotice ended the process with exit code 2" -ForegroundColor Green
+            Write-Host "[PASS] $ed`: Show-RtNotice ended the process with exit code 2" -ForegroundColor Green
         } else {
-            Write-Host "[FAIL] $ed`: expected exit code 2 from the final Show-RepairNotice test, got $rc" -ForegroundColor Red
+            Write-Host "[FAIL] $ed`: expected exit code 2 from the final Show-RtNotice test, got $rc" -ForegroundColor Red
             $failed++
         }
     }
@@ -96,15 +96,15 @@ function Assert-That {
 try {
     # 1. Functions
     $expected = @(
-        'Write-Log', 'Write-LogOnly', 'Test-IsReparsePoint', 'Initialize-SessionLog',
-        'Start-RepairStage', 'Complete-RepairStage', 'Write-RepairSummary', 'Invoke-NativeTool',
-        'Clear-ConsoleKeyBuffer', 'Read-TimedYesNo', 'Read-TimedIndex', 'Wait-SkippableSeconds', 'Confirm-RiskyStep',
-        'Show-RepairNotice', 'Invoke-DismFailure', 'Invoke-DismImageOp', 'Get-WindowsImageCompat', 'Remove-TempWim',
-        'Request-Restart', 'Invoke-WrapTarget',
-        'Test-AdminAndLaunchDir', 'Get-InstalledOsInfo', 'Test-RuntimeAndLocks', 'Test-DiskAndReboot',
-        'Find-LocalMediaCandidate', 'Resolve-RepairSource', 'Get-ServiceStartTypeCompat', 'Test-ServicingServices',
-        'Test-WsusAndInternet', 'Test-PowerAndDisk', 'Invoke-HealthScan', 'Invoke-RestoreHealth', 'Invoke-SfcScan',
-        'Complete-RepairRun', 'Get-UserWritableReason', 'Get-SfcCbsSummary',
+        'Write-RtLog', 'Write-RtLogOnly', 'Test-RtIsReparsePoint', 'Initialize-RtSessionLog',
+        'Start-RtStage', 'Complete-RtStage', 'Write-RtSummary', 'Invoke-RtNativeTool',
+        'Clear-RtConsoleKeyBuffer', 'Read-RtTimedYesNo', 'Read-RtTimedIndex', 'Wait-RtSkippableSeconds', 'Confirm-RtRiskyStep',
+        'Show-RtNotice', 'Invoke-RtDismFailure', 'Invoke-RtDismImageOp', 'Get-RtWindowsImageCompat', 'Remove-RtTempWim',
+        'Request-RtRestart', 'Invoke-RtWrapTarget',
+        'Test-RtAdminAndLaunchDir', 'Get-RtInstalledOsInfo', 'Test-RtRuntimeAndLocks', 'Test-RtDiskAndReboot',
+        'Find-RtLocalMediaCandidate', 'Resolve-RtSource', 'Get-RtServiceStartTypeCompat', 'Test-RtServicingServices',
+        'Test-RtWsusAndInternet', 'Test-RtPowerAndDisk', 'Invoke-RtHealthScan', 'Invoke-RtRestoreHealth', 'Invoke-RtSfcScan',
+        'Complete-RtRun', 'Get-RtUserWritableReason', 'Get-RtSfcCbsSummary',
         'Read-ToolkitTypedConfirmation', 'Start-ToolkitActivity', 'Invoke-ToolkitProcessWithActivity',
         'Enter-ToolkitSessionGuards', 'Exit-ToolkitSessionGuards', 'Test-ToolkitFreeMemory', 'Wait-ToolkitExitKey',
         'Get-ToolkitSafeProperty', 'Test-ToolkitAdministrator', 'Get-ToolkitOsInfo', 'Get-ToolkitPendingReboot',
@@ -115,26 +115,26 @@ try {
 
     # 2. Typed confirmation and timed prompts in a non-interactive run
     $env:TOOLKIT_CONFIRM = $null
-    Assert-That (-not (Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Test repair')) 'REPAIR is refused without TOOLKIT_CONFIRM'
+    Assert-That (-not (Confirm-RtRiskyStep -Word 'REPAIR' -Prompt 'Test repair')) 'REPAIR is refused without TOOLKIT_CONFIRM'
     $env:TOOLKIT_CONFIRM = 'RESTART'
-    Assert-That (-not (Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Test repair')) 'REPAIR is refused when TOOLKIT_CONFIRM holds another word'
+    Assert-That (-not (Confirm-RtRiskyStep -Word 'REPAIR' -Prompt 'Test repair')) 'REPAIR is refused when TOOLKIT_CONFIRM holds another word'
     $env:TOOLKIT_CONFIRM = 'REPAIR'
-    Assert-That (Confirm-RiskyStep -Word 'REPAIR' -Prompt 'Test repair') 'REPAIR passes when TOOLKIT_CONFIRM=REPAIR'
+    Assert-That (Confirm-RtRiskyStep -Word 'REPAIR' -Prompt 'Test repair') 'REPAIR passes when TOOLKIT_CONFIRM=REPAIR'
     $env:TOOLKIT_CONFIRM = $null
-    Assert-That (-not (Request-Restart -Reason 'Test')) 'Request-Restart schedules nothing without RESTART'
-    Assert-That ((Read-TimedYesNo -Prompt 'Test' -Label 'Test' -Default 'N') -eq 'N') 'Read-TimedYesNo returns its default'
-    Assert-That ((Read-TimedIndex -Prompt 'Test' -Label 'Test' -ValidIndices @(1, 2) -DefaultIndex 2) -eq 2) 'Read-TimedIndex returns its default'
+    Assert-That (-not (Request-RtRestart -Reason 'Test')) 'Request-RtRestart schedules nothing without RESTART'
+    Assert-That ((Read-RtTimedYesNo -Prompt 'Test' -Label 'Test' -Default 'N') -eq 'N') 'Read-RtTimedYesNo returns its default'
+    Assert-That ((Read-RtTimedIndex -Prompt 'Test' -Label 'Test' -ValidIndices @(1, 2) -DefaultIndex 2) -eq 2) 'Read-RtTimedIndex returns its default'
 
     # 3. Session log and native tool runner
-    Initialize-SessionLog
+    Initialize-RtSessionLog
     Assert-That ([bool]$script:SessionLog -and (Test-Path -LiteralPath $script:SessionLog)) 'session log created'
-    $run = Invoke-NativeTool -FilePath "$env:SystemRoot\System32\cmd.exe" -Arguments '/d /c echo toolkit-test-line& exit /b 7' -Activity 'cmd test'
-    Assert-That ($run.ExitCode -eq 7) "Invoke-NativeTool returns the exit code (got $($run.ExitCode))"
-    Assert-That ((@($run.Lines) -join "`n") -match 'toolkit-test-line') 'Invoke-NativeTool returns the output lines'
+    $run = Invoke-RtNativeTool -FilePath "$env:SystemRoot\System32\cmd.exe" -Arguments '/d /c echo toolkit-test-line& exit /b 7' -Activity 'cmd test'
+    Assert-That ($run.ExitCode -eq 7) "Invoke-RtNativeTool returns the exit code (got $($run.ExitCode))"
+    Assert-That ((@($run.Lines) -join "`n") -match 'toolkit-test-line') 'Invoke-RtNativeTool returns the output lines'
     Assert-That ((Get-Content -LiteralPath $script:SessionLog -Raw) -match 'toolkit-test-line') 'native output is copied to the session log'
 
     # 4. Installed Windows and memory (read-only)
-    Get-InstalledOsInfo
+    Get-RtInstalledOsInfo
     Assert-That ($script:OsBuildInt -ge 10240) "build read from the registry ($($script:OsBuildInt))"
     Assert-That ($script:OsFamily -match '^Windows (10|11|Server)$') "OS family ($($script:OsFamily))"
     $mem = Test-ToolkitFreeMemory -MinimumMB 1024 -RecommendedMB 2048 -Purpose 'test' -Quiet
@@ -142,7 +142,7 @@ try {
 
     # 5. Services, BitLocker, summary
     $svc = Get-Service -Name 'TrustedInstaller' -ErrorAction SilentlyContinue
-    $st = Get-ServiceStartTypeCompat -ServiceObj $svc -ServiceName 'TrustedInstaller'
+    $st = Get-RtServiceStartTypeCompat -ServiceObj $svc -ServiceName 'TrustedInstaller'
     Assert-That ($st -ne 'Missing') "TrustedInstaller start type ($st)"
     $bl = Get-ToolkitBitLockerState -MountPoint $env:SystemDrive
     Assert-That ($null -ne $bl -and $null -ne $bl.PSObject.Properties['HasPreBootPin']) "BitLocker state returns a result (protection $($bl.Protection))"
@@ -150,9 +150,9 @@ try {
     Assert-That ($null -ne $pending.PSObject.Properties['RebootPending']) "pending restart check returns a result (pending: $($pending.RebootPending))"
     $power = Get-ToolkitPowerSource
     Assert-That ($power.State -in @('OnAc', 'OnBattery', 'NoBattery', 'Unknown')) "power source ($($power.State))"
-    Start-RepairStage -Index 1 -Name 'Test stage'
-    Complete-RepairStage -Result 'Passed'
-    Write-RepairSummary
+    Start-RtStage -Index 1 -Name 'Test stage'
+    Complete-RtStage -Result 'Passed'
+    Write-RtSummary
     Assert-That ($script:SummaryWritten -and $script:StepResults.Count -eq 1) 'run summary written'
 
     # 6. SFC result from CBS.log [SR] lines (language independent), on a sample file
@@ -168,21 +168,21 @@ try {
         "$new, Info                  CSI    00000008 [SR] Repairing corrupted file [l:7]`"dao.dll`" from store",
         "$new, Info                  CSI    0000000a [SR] Verify complete"
     )
-    $cbs = Get-SfcCbsSummary -Since $since -Path $cbsSample
+    $cbs = Get-RtSfcCbsSummary -Since $since -Path $cbsSample
     Assert-That ($cbs.Found -and $cbs.Verified) 'CBS.log: [SR] lines from this scan found, Verify complete seen'
     Assert-That ($cbs.Repaired -eq 1 -and $cbs.CannotRepair -eq 0) "CBS.log: lines before the scan ignored, 1 repair counted (repaired $($cbs.Repaired), cannot repair $($cbs.CannotRepair))"
     Assert-That (@($cbs.Lines).Count -eq 4) "CBS.log: only [SR] lines kept ($(@($cbs.Lines).Count))"
     Add-Content -LiteralPath $cbsSample -Encoding ASCII -Value "$new, Info                  CSI    0000000b [SR] Cannot repair member file [l:7]`"url.dll`""
-    $cbs = Get-SfcCbsSummary -Since $since -Path $cbsSample
+    $cbs = Get-RtSfcCbsSummary -Since $since -Path $cbsSample
     Assert-That ($cbs.CannotRepair -eq 1) 'CBS.log: Cannot repair member file counted'
     Add-Content -LiteralPath $cbsSample -Encoding ASCII -Value @(
         "$new, Info                  CSI    0000000c [SR] Cannot repair member file [l:7]`"url.dll`" (repair pass)",
         "$new, Info                  CSI    0000000d [SR] Repaired file \SystemRoot\System32\[ml:7]`"dao.dll`" by copying from backup",
         "$new, Info                  CSI    0000000e [SR] Could not reproject corrupted file \??\C:\Windows\System32\[ml:7]`"ole.dll`"; source file in store is also corrupted"
     )
-    $cbs = Get-SfcCbsSummary -Since $since -Path $cbsSample
+    $cbs = Get-RtSfcCbsSummary -Since $since -Path $cbsSample
     Assert-That ($cbs.CannotRepair -eq 2 -and $cbs.Repaired -eq 1) "CBS.log: each file counted once, reproject failure counted (repaired $($cbs.Repaired), cannot repair $($cbs.CannotRepair))"
-    $cbs = Get-SfcCbsSummary -Since $since -Path (Join-Path $work 'missing.log')
+    $cbs = Get-RtSfcCbsSummary -Since $since -Path (Join-Path $work 'missing.log')
     Assert-That (-not $cbs.Found -and $cbs.CannotRepair -eq 0) 'CBS.log missing: empty result, no error'
 
     # 7. Standard users able to change the script or its folder
@@ -199,32 +199,32 @@ try {
     $f.SetAccessRuleProtection($true, $false)
     $f.SetAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow')))
     Set-Acl -LiteralPath $aclFile -AclObject $f
-    Assert-That ((Get-UserWritableReason -Path $aclFile) -eq '') 'script that only its owner can change is not flagged'
-    Assert-That ((Get-UserWritableReason -Path $aclDir) -eq '') 'folder that only its owner can change is not flagged'
+    Assert-That ((Get-RtUserWritableReason -Path $aclFile) -eq '') 'script that only its owner can change is not flagged'
+    Assert-That ((Get-RtUserWritableReason -Path $aclDir) -eq '') 'folder that only its owner can change is not flagged'
     $usersSid = New-Object Security.Principal.SecurityIdentifier('S-1-5-11')
     $f.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($usersSid, 'Modify', 'Allow')))
     Set-Acl -LiteralPath $aclFile -AclObject $f
-    $why = Get-UserWritableReason -Path $aclFile
+    $why = Get-RtUserWritableReason -Path $aclFile
     Assert-That ($why -ne '') "script that Authenticated Users can modify is flagged ($why)"
     $usersRead = New-Object Security.Principal.SecurityIdentifier('S-1-5-32-545')
     $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($usersRead, 'ReadAndExecute', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
     Set-Acl -LiteralPath $aclDir -AclObject $acl
-    Assert-That ((Get-UserWritableReason -Path $aclDir) -eq '') 'folder that Users can only read is not flagged'
+    Assert-That ((Get-RtUserWritableReason -Path $aclDir) -eq '') 'folder that Users can only read is not flagged'
     $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($usersRead, 'DeleteSubdirectoriesAndFiles', 'None', 'None', 'Allow')))
     Set-Acl -LiteralPath $aclDir -AclObject $acl
-    Assert-That ((Get-UserWritableReason -Path $aclDir) -ne '') 'folder where Users can delete files is flagged'
-    Assert-That ((Get-UserWritableReason -Path (Join-Path $work 'nothing-here')) -eq '') 'missing path is not flagged'
+    Assert-That ((Get-RtUserWritableReason -Path $aclDir) -ne '') 'folder where Users can delete files is flagged'
+    Assert-That ((Get-RtUserWritableReason -Path (Join-Path $work 'nothing-here')) -eq '') 'missing path is not flagged'
 
     # 8. Temporary split image clean-up
     $script:TempWim = Join-Path $work 'dism_usb_source_test.wim'
     Set-Content -LiteralPath $script:TempWim -Value 'x' -Encoding ASCII
     $tmpWimPath = $script:TempWim
-    Remove-TempWim
+    Remove-RtTempWim
     Assert-That (-not (Test-Path -LiteralPath $tmpWimPath) -and $null -eq $script:TempWim) 'temporary image removed'
     $script:TempWim = Join-Path $work 'dism_usb_source_locked.wim'
     $lockPath = $script:TempWim
     $lock = [IO.File]::Open($lockPath, [IO.FileMode]::Create, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-    try { Remove-TempWim } finally { $lock.Dispose() }
+    try { Remove-RtTempWim } finally { $lock.Dispose() }
     Assert-That ((Get-Content -LiteralPath $script:SessionLog -Raw) -match 'Could not remove the temporary image') 'a temporary image that is in use is reported, not claimed as removed'
     Remove-Item -LiteralPath $lockPath -Force -ErrorAction SilentlyContinue
 
@@ -238,7 +238,7 @@ try {
     # 10. DISM CheckHealth (read-only), only when elevated
     $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
     if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        $ch = Invoke-DismImageOp -Operation 'CheckHealth'
+        $ch = Invoke-RtDismImageOp -Operation 'CheckHealth'
         Assert-That ($ch.ExitCode -eq 0) "DISM CheckHealth exit code ($($ch.ExitCode))"
         Assert-That ($ch.ImageHealthState -in @('Healthy', 'Repairable', 'NonRepairable')) "DISM CheckHealth result parsed ($($ch.ImageHealthState))"
     } else {
@@ -252,9 +252,9 @@ if ($script:Failures -gt 0) {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     exit 1
 }
-# 11. Show-RepairNotice must end the whole process with its exit code (parent expects 2)
+# 11. Show-RtNotice must end the whole process with its exit code (parent expects 2)
 try {
-    Show-RepairNotice -ExitCode 2 -Lines @('[TEST] Expected stop notice.')
+    Show-RtNotice -ExitCode 2 -Lines @('[TEST] Expected stop notice.')
 } finally {
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
 }
