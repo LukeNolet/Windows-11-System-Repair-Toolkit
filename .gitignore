@@ -12,11 +12,25 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
-# Node.js / Web workbench build artifacts
+# Node.js / Web workbench & dev server
 node_modules/
 dist/
 .env
 .env.local
+.env.example
+bun.lock
+server.ts
+vite.config.ts
+tsconfig.json
+index.html
+src/
+
+# Gemini / AI Studio workspace files & attachments
+.aistudio/
+.gemini/
+GEMINI.md
+metadata.json
+public/assets/aistudio/
 
 # Local verification artifacts
 .playwright-cli/
