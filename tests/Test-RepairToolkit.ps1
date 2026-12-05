@@ -80,7 +80,7 @@ if ($cut -lt 0) { Write-Host '[FAIL] "# Wrapper mode" marker missing'; exit 1 }
 # Keep everything before the wrapper section: components, functions, session state.
 $setup = $payload.Substring(0, $payload.LastIndexOf("`n", $cut))
 . ([ScriptBlock]::Create($setup))
-$ScriptDir = $work
+$script:ScriptDir = $work
 
 $script:Failures = 0
 function Assert-That {

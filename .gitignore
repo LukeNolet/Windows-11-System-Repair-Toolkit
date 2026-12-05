@@ -36,3 +36,4 @@ public/assets/aistudio/
 .playwright-cli/
 
 /logs/
+.serena/
